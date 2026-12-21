@@ -1,0 +1,64 @@
+# فحص تلقائي مجاني عند كل رفع إلى GitHub:
+#   npm install → npm run typecheck → npm test → npm run build  +  اختبارات أمان قاعدة البيانات
+# النتيجة تظهر في تبويب Actions (✅ أو ❌ مع رسالة الخطأ كاملة).
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  app:
+    name: Install, typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build (static export)
+        run: npm run build
+        env:
+          # قيم شكلية للبناء فقط — المفاتيح الحقيقية تُضبط في Cloudflare Pages
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+      - name: Verify output
+        run: |
+          for f in out/index.html out/login/index.html out/match/index.html out/admin/index.html out/manifest.webmanifest out/sw.js out/brand/logo.svg out/icons/icon-180.png; do
+            test -f "$f" || { echo "missing $f"; exit 1; }
+          done
+          echo "pages: $(find out -name index.html | wc -l)"
+      - uses: actions/upload-artifact@v4
+        with: { name: avengers-site, path: out, retention-days: 14 }
+
+  database:
+    name: Database security & points tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load schema (Supabase-like auth stub)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/_local_auth_stub.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0001_schema.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0002_logic_security.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0004_security_push_teamstats.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0006_super_admin_full.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0007_lineup_attendance.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0008a_points_kinds.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0008b_titanium_points.sql
+      - name: Run tests
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/security_and_points.test.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/titanium_points.test.sql

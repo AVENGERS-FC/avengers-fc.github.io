@@ -1,0 +1,30 @@
+# نشر التطبيق على GitHub Pages مع كل تحديث على main (مجاني وبدون حد للنشرات)
+name: Deploy to GitHub Pages
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # قيم عامة بطبيعتها (رابط المشروع والمفتاح العام anon المحمي بقواعد RLS). لا تضع مفتاح service_role هنا أبداً.
+      NEXT_PUBLIC_SUPABASE_URL: https://yebgcnhgchvszxejcfcy.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InllYmdjbmhnY2h2c3p4ZWpjZmN5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4MjU3NDMsImV4cCI6MjExMzQwMTc0M30.ocSU2aYbgvnAeHmwdp2p5IujWCH9-GcYkznzPYNd5-Y
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: touch out/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: out }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

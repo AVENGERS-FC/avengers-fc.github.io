@@ -1,0 +1,294 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { supabase, errMsg } from '@/lib/supabase';
+import { ENGINES, getEngine, type AnalysisDraft, type AnalysisOptions } from '@/lib/ai/engine';
+import { FIELD_LABEL, type PlayerField } from '@/lib/ai/parse';
+import { FC27_TABLE_BOX } from '@/lib/ai/fc27';
+import { fmtDateTime } from '@/lib/format';
+import { Badge, Button, Field, Notice, Select, useToast } from './ui';
+
+const DEFAULT_COLS: PlayerField[] = ['rating', 'goals', 'assists', 'shots', 'passes_completed', 'tackles_won'];
+const OPT_KEY = 'avengers.ocr.options';
+const loadOpts = (): AnalysisOptions => {
+  try { const v = JSON.parse(localStorage.getItem(OPT_KEY) || ''); if (v?.columns) return v; } catch { /* first use */ }
+  return { columns: DEFAULT_COLS, ourSide: 'left', lang: 'eng' };
+};
+
+type Img = { url: string; blob: Blob; from: 'upload' | 'video' };
+
+/** لوحة التحليل الآلي — تنتج مسودة فقط، والإدارة تراجع وتعتمد */
+const AUTO_KEY = 'avengers.ai.autoApprove';
+const brightness = (g: Uint8Array) => g.reduce((a, x) => a + x, 0) / g.length;
+const sigDiff = (a: Uint8Array, b: Uint8Array) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
+
+export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
+  match: any; players: any[]; onApply: (d: AnalysisDraft) => void; onApplyAndApprove?: (d: AnalysisDraft) => Promise<void>;
+}) {
+  const toast = useToast();
+  const [settings, setSettings] = useState<any>(null);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [opts, setOpts] = useState<AnalysisOptions>({ columns: DEFAULT_COLS, ourSide: 'left', lang: 'eng' });
+  const [images, setImages] = useState<Img[]>([]);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ p: number; label: string } | null>(null);
+  const [draft, setDraft] = useState<AnalysisDraft | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [pendingScan, setPendingScan] = useState(false);
+  const [score, setScore] = useState<{ ours: string; theirs: string }>({ ours: match.our_score != null ? String(match.our_score) : '', theirs: match.their_score != null ? String(match.their_score) : '' });
+  const withScore = (d: AnalysisDraft): AnalysisDraft => ({ ...d,
+    our_score: d.our_score ?? (score.ours === '' ? null : Number(score.ours)), their_score: d.their_score ?? (score.theirs === '' ? null : Number(score.theirs)) });
+  const [approving, setApproving] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(() => { try { return localStorage.getItem(AUTO_KEY) !== 'off'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem(AUTO_KEY, autoApprove ? 'on' : 'off'); } catch { /* private mode */ } }, [autoApprove]);
+
+  const loadJobs = () => supabase.from('analysis_jobs').select('*').eq('match_id', match.id).order('created_at', { ascending: false }).limit(5)
+    .then(({ data }) => setJobs(data || []));
+  useEffect(() => {
+    setOpts(loadOpts());
+    supabase.from('club_settings').select('*').single().then(({ data }) => setSettings(data));
+    loadJobs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.id]);
+  useEffect(() => { try { localStorage.setItem(OPT_KEY, JSON.stringify(opts)); } catch { /* private mode */ } }, [opts]);
+  const urls = useRef<string[]>([]);
+  useEffect(() => () => urls.current.forEach(u => URL.revokeObjectURL(u)), []); // تنظيف الذاكرة عند مغادرة الصفحة
+  const track = (u: string) => { urls.current.push(u); return u; };
+
+  const engine = getEngine(settings?.ai_engine);
+  if (!settings) return null;
+  if (!settings.ai_analysis_enabled || !engine) {
+    return (
+      <Notice tone="blue">
+        <div><b>التحليل الآلي غير مفعّل</b>
+          <p className="small mt-2">يمكن للـ Super Admin تفعيله من لوحة الإدارة ← الإعدادات. المحرك المتاح ({ENGINES.map(e => e.name).join('، ')}) مجاني ويعمل داخل المتصفح بدون مفاتيح. الإدخال اليدوي متاح دائماً.</p></div>
+      </Notice>
+    );
+  }
+
+  const addFiles = (files: FileList | null) => {
+    if (!files) return;
+    const list = [...files].filter(f => f.type.startsWith('image/')).map(f => ({ url: track(URL.createObjectURL(f)), blob: f as Blob, from: 'upload' as const }));
+    setImages(x => [...x, ...list]);
+  };
+  const captureFrame = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) { toast('شغّل الفيديو وأوقفه على شاشة الإحصائيات أولاً', 'red'); return; }
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d')!.drawImage(v, 0, 0);
+    c.toBlob(b => { if (b) { setImages(x => [...x, { url: track(URL.createObjectURL(b)), blob: b, from: 'video' }]); toast('تم التقاط الإطار'); } }, 'image/png');
+  };
+  const setCol = (i: number, f: PlayerField) => setOpts(o => ({ ...o, columns: o.columns.map((c, j) => (j === i ? f : c)) }));
+
+  async function approveDraft(d: AnalysisDraft) {
+    if (!onApplyAndApprove) return;
+    setApproving(true);
+    try { await onApplyAndApprove(withScore(d)); toast('تم الاعتماد واحتساب النقاط تلقائياً ✅'); }
+    catch (e) { toast(errMsg(e), 'red'); }
+    finally { setApproving(false); }
+  }
+
+  /** يمسح المقطع ويلتقط تلقائياً الشاشات الثابتة (شاشات الإحصائيات) ويتجاهل اللعب المتحرك */
+  async function autoScan() {
+    const v = videoRef.current;
+    if (!v) return;
+    try {
+      setDraft(null);
+      setProgress({ p: 0, label: 'تجهيز المقطع…' });
+      if (!(v.duration > 0)) await new Promise(r => v.addEventListener('loadedmetadata', r, { once: true }));
+      try { await v.play(); v.pause(); } catch { /* iOS قد يمنع التشغيل التلقائي؛ التقديم يكفي */ }
+      const dur = v.duration;
+      const step = Math.max(0.4, dur / 120);
+      let lastT = -99;
+      const W = 48, H = 27;
+      const small = document.createElement('canvas'); small.width = W; small.height = H;
+      const sctx = small.getContext('2d', { willReadFrequently: true })!;
+      const B = FC27_TABLE_BOX;
+      const sig = () => { sctx.drawImage(v, v.videoWidth * B.x, v.videoHeight * B.y, v.videoWidth * B.w, v.videoHeight * B.h, 0, 0, W, H); const d = sctx.getImageData(0, 0, W, H).data; const g = new Uint8Array(W * H); for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3; return g; };
+      const seek = (t: number) => new Promise<void>(res => { const done = () => res(); v.addEventListener('seeked', done, { once: true }); v.currentTime = t; setTimeout(done, 1500); });
+      const grab = () => new Promise<Blob | null>(res => { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d')!.drawImage(v, 0, 0); c.toBlob(b => res(b), 'image/png'); });
+      let prev: Uint8Array | null = null; const keptSigs: Uint8Array[] = []; const kept: Img[] = [];
+      for (let t = 0; t < dur && kept.length < 10; t += step) {
+        await seek(t);
+        const g = sig();
+        // نأخذ إطاراً كل ثانية تقريباً لما يكون جدول اللاعبين ثابتاً (حتى لو الخلفية تتحرك)، وأكثر من إطار للتصويت
+        const stable = prev && sigDiff(g, prev) < 6;
+        if (stable && brightness(g) > 15 && t - lastT >= 0.9) {
+          const b = await grab();
+          if (b) { kept.push({ url: track(URL.createObjectURL(b)), blob: b, from: 'video' }); keptSigs.push(g); lastT = t; }
+        }
+        prev = g;
+        setProgress({ p: t / dur, label: `مسح المقطع… لقيت ${kept.length} شاشة إحصائيات` });
+      }
+      setProgress(null);
+      if (!kept.length) { toast('ما لقيت شاشات إحصائيات ثابتة في المقطع — وقّف المقطع على شاشة الإحصائيات ثانيتين أو أكثر', 'red'); return; }
+      setImages(kept);
+      await analyze(kept);
+    } catch (e) { setProgress(null); toast(errMsg(e), 'red'); }
+  }
+  useEffect(() => {
+    if (pendingScan && videoUrl && videoRef.current) { setPendingScan(false); autoScan(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScan, videoUrl]);
+
+  async function analyze(list: Img[] = images) {
+    if (!engine) return;
+    setDraft(null);
+    let jobId: string | null = null;
+    try {
+      const ins = await supabase.from('analysis_jobs').insert({ match_id: match.id, engine: engine.id, status: 'running' }).select('id').single();
+      if (ins.error) throw ins.error;
+      jobId = ins.data.id;
+      const d = await engine.analyze(
+        { matchId: match.id, images: list.map(i => i.blob), players: players.map(p => ({ id: p.id, name: p.name, fc_id: p.fc_id })), options: opts },
+        (p, label) => setProgress({ p, label }));
+      await supabase.from('analysis_jobs').update({ status: 'done', result: d }).eq('id', jobId);
+      setDraft(d);
+      const ds = withScore(d);
+      if (autoApprove && onApplyAndApprove && !match.is_approved && d.players.length && ds.our_score != null && ds.their_score != null) {
+        await approveDraft(d);
+      } else toast(ds.our_score == null || ds.their_score == null ? 'اكتمل التحليل — اكتب النتيجة ثم اضغط اعتماد' : 'اكتمل التحليل — راجع المسودة قبل التطبيق');
+    } catch (e) {
+      if (jobId) await supabase.from('analysis_jobs').update({ status: 'failed', error: errMsg(e) }).eq('id', jobId);
+      toast(errMsg(e), 'red');
+    } finally { setProgress(null); loadJobs(); }
+  }
+
+  const name = (id: string) => players.find(p => p.id === id)?.name || '—';
+  const val = (v: any) => (v == null ? <span className="muted small">غير متاح</span> : v);
+
+  return (
+    <div className="stack">
+      <Notice tone="gold">النتائج مسودة فقط. لا يُحتسب أي شيء قبل مراجعتك واعتماد المباراة، وإعادة التحليل لا تكرر النقاط. الصور والفيديو تُعالج على جهازك ولا تُرفع لأي خادم.</Notice>
+
+      {match.youtube_url && (
+        <Notice tone="blue">
+          <div className="stack-sm">
+            <b>📸 استخراج الإحصائيات من فيديو YouTube</b>
+            <ol className="small" style={{ paddingInlineStart: 18, margin: 0, lineHeight: 1.9 }}>
+              <li>شغّل فيديو المباراة فوق وقدّمه لـ<b>شاشة إحصائيات نهاية المباراة</b> وأوقفه.</li>
+              <li>خذ لقطة شاشة بالجوال (آيفون: زر الجنب + رفع الصوت). خذ لقطة للاعبين ولقطة للفريق.</li>
+              <li>اضغط الزر تحت واختر اللقطات، ثم اضغط <b>تحليل</b> وراجع الأرقام.</li>
+            </ol>
+            <label className="btn btn-gold" style={{ cursor: 'pointer' }}>🖼️ اختيار لقطات الشاشة من الصور<input type="file" accept="image/*" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} /></label>
+            <span className="muted small">YouTube لا يسمح للمواقع بقراءة الفيديو مباشرة، لذلك نستخدم لقطة الشاشة.</span>
+          </div>
+        </Notice>
+      )}
+
+      <div className="grid g2 stack-sm">
+        <div className="stack">
+          <Field label="1) 📹 أدرج مقطع الإحصائيات من جوالك" hint="صوّر أو سجّل شاشات إحصائيات نهاية المباراة (وقّف على كل شاشة ثانيتين). الذكاء الاصطناعي يلقط الشاشات ويقرأ الأرقام بنفسه. المقطع ما يُرفع لأي مكان">
+            <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>📹 إدراج مقطع<input type="file" accept="video/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) { setVideoUrl(track(URL.createObjectURL(f))); setPendingScan(true); } e.target.value = ''; }} /></label>
+          </Field>
+          <Field label="أو لقطات شاشة (سكرين شوت) للإحصائيات" hint="من جهاز اللعب أو تطبيق الجوال (لقطة لإحصائيات اللاعبين ولقطة لإحصائيات الفريق)">
+            <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>🖼️ اختيار لقطات الشاشة<input type="file" accept="image/*" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} /></label>
+          </Field>
+          {videoUrl && <>
+            <video ref={videoRef} src={videoUrl} controls playsInline muted preload="auto" style={{ width: '100%', borderRadius: 12, background: '#000' }} />
+            <div className="row gap-2 wrap">
+              <Button variant="outline" onClick={autoScan} disabled={!!progress}>🤖 مسح المقطع تلقائياً</Button>
+              <Button variant="ghost" onClick={captureFrame}>📸 التقاط الإطار الحالي يدوياً</Button>
+            </div>
+          </>}
+          {images.length > 0 && (
+            <div className="row wrap gap-2">
+              {images.map((im, i) => (
+                <div key={im.url} style={{ position: 'relative' }}>
+                  <img src={im.url} alt={`لقطة ${i + 1}`} style={{ width: 96, height: 60, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--line-2)' }} />
+                  <button className="icon-btn" style={{ position: 'absolute', top: -8, left: -8, width: 24, height: 24, fontSize: 11 }} aria-label="إزالة"
+                    onClick={() => setImages(x => x.filter((_, j) => j !== i))}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="stack">
+          <Field label="2) ترتيب أعمدة الأرقام بعد اسم اللاعب (كما في الصورة)">
+            <div className="col gap-2">
+              {opts.columns.map((c, i) => (
+                <div key={i} className="row gap-2">
+                  <span className="rank">{i + 1}</span>
+                  <Select value={c} onChange={e => setCol(i, e.target.value as PlayerField)} style={{ minHeight: 38 }}>
+                    {(Object.keys(FIELD_LABEL) as PlayerField[]).map(f => <option key={f} value={f}>{FIELD_LABEL[f]}</option>)}
+                  </Select>
+                  <button className="icon-btn" style={{ width: 38, height: 38 }} aria-label="حذف العمود" onClick={() => setOpts(o => ({ ...o, columns: o.columns.filter((_, j) => j !== i) }))}>✕</button>
+                </div>
+              ))}
+              <Button small variant="ghost" onClick={() => setOpts(o => ({ ...o, columns: [...o.columns, 'skip'] }))}>+ عمود</Button>
+            </div>
+          </Field>
+          <div className="grid g2">
+            <Field label="مكان AVENGERS في شاشة الفريق"><Select value={opts.ourSide} onChange={e => setOpts({ ...opts, ourSide: e.target.value as 'left' | 'right' })}><option value="left">يسار</option><option value="right">يمين</option></Select></Field>
+            <Field label="لغة اللعبة في الصورة"><Select value={opts.lang} onChange={e => setOpts({ ...opts, lang: e.target.value as 'eng' | 'ara+eng' })}><option value="eng">English</option><option value="ara+eng">العربية + English</option></Select></Field>
+          </div>
+        </div>
+      </div>
+
+      {progress ? (
+        <div className="stack"><p className="small">{progress.label}</p><div className="bar-track"><div className="bar-fill" style={{ width: `${Math.round(progress.p * 100)}%` }} /></div></div>
+      ) : <Button onClick={() => analyze()} disabled={!images.length}>🤖 3) تحليل ({images.length} صورة)</Button>}
+      {onApplyAndApprove && !match.is_approved && (
+        <div className="row gap-2 wrap" style={{ alignItems: 'center' }}>
+          <span className="small"><b>النتيجة:</b> AVENGERS</span>
+          <input className="input input-sm" style={{ width: 64 }} type="number" min={0} inputMode="numeric" aria-label="أهداف AVENGERS" value={score.ours} onChange={e => setScore({ ...score, ours: e.target.value })} />
+          <span>-</span>
+          <input className="input input-sm" style={{ width: 64 }} type="number" min={0} inputMode="numeric" aria-label="أهداف الخصم" value={score.theirs} onChange={e => setScore({ ...score, theirs: e.target.value })} />
+          <span className="small">{match.opponent}</span>
+          {score.theirs === '0' ? <span className="small">🧤 كلين شيت</span> : null}
+        </div>
+      )}
+      {onApplyAndApprove && !match.is_approved && (
+        <label className="check small"><input type="checkbox" checked={autoApprove} onChange={e => setAutoApprove(e.target.checked)} /> اعتمد المباراة واحسب النقاط تلقائياً بعد التحليل (تقدر تعيد فتحها وتصحح أي رقم)</label>
+      )}
+      {approving && <Notice tone="blue">جارٍ حفظ الإحصائيات واعتماد المباراة واحتساب النقاط…</Notice>}
+
+      {draft && (
+        <div className="card stack" style={{ borderColor: '#6aa9ff55' }}>
+          <h3>المسودة المستخرجة — راجعها</h3>
+          {draft.summary && <p className="small">{draft.summary}</p>}
+          <div className="row wrap gap-2 small">
+            <Badge tone="blue">النتيجة: {draft.our_score ?? '؟'} - {draft.their_score ?? '؟'}</Badge>
+            <Badge>الاستحواذ: {draft.team.possession != null ? `${draft.team.possession}%` : 'غير متاح'}</Badge>
+            <Badge>التسديدات: {draft.team.shots ?? 'غير متاح'}</Badge>
+            <Badge>على المرمى: {draft.team.shots_on_target ?? 'غير متاح'}</Badge>
+            <Badge>التمريرات: {draft.team.team_passes ?? 'غير متاح'}</Badge>
+            <Badge>الافتكاكات: {draft.team.team_tackles ?? 'غير متاح'}</Badge>
+          </div>
+          {draft.players.length > 0 ? (
+            <div className="table-wrap"><table className="table">
+              <thead><tr><th>اللاعب</th><th className="num">المركز</th><th className="num">تقييم</th><th className="num">أهداف</th><th className="num">صناعة</th><th className="num">تصديات</th><th className="num">تسديد</th><th className="num">تمرير</th><th className="num">افتكاك</th><th className="num">الثقة</th></tr></thead>
+              <tbody>{draft.players.map(p => (
+                <tr key={p.player_id} title={p.matched_text}>
+                  <td><b>{name(p.player_id)}</b></td><td className="num">{p.position || '—'}</td><td className="num">{val(p.rating)}</td><td className="num">{val(p.goals)}</td><td className="num">{val(p.assists)}</td><td className="num">{val(p.saves)}</td>
+                  <td className="num">{val(p.shots)}</td><td className="num">{val(p.passes_completed)}</td><td className="num">{val(p.tackles_won)}</td>
+                  <td className="num"><Badge tone={p.confidence >= 0.8 ? 'green' : p.confidence >= 0.5 ? 'gold' : 'red'}>{Math.round(p.confidence * 100)}%</Badge></td>
+                </tr>))}</tbody></table></div>
+          ) : <Notice tone="red">لم يُتعرف على أي لاعب من قائمة النادي. تأكد من وضوح الصورة وأن أسماء اللاعبين في الصورة تطابق أسماءهم أو معرفات FC في التطبيق.</Notice>}
+          {draft.unavailable.length > 0 && <p className="small">⚠️ غير متاح ويحتاج إدخالاً يدوياً: {draft.unavailable.join('، ')}</p>}
+          {draft.raw_text && <details><summary className="small muted" style={{ cursor: 'pointer' }}>النص المقروء من الصورة</summary>
+            <pre className="small ltr" style={{ whiteSpace: 'pre-wrap', background: '#000', padding: 10, borderRadius: 10, maxHeight: 220, overflow: 'auto', textAlign: 'left' }}>{draft.raw_text}</pre></details>}
+          {!match.is_approved && (
+            <div className="row gap-2 wrap">
+              {onApplyAndApprove && <Button loading={approving} onClick={() => approveDraft(draft)} disabled={!draft.players.length}>✓ اعتماد واحتساب النقاط</Button>}
+              <Button variant="ghost" onClick={() => onApply(draft)} disabled={!draft.players.length && draft.team.possession == null}>مراجعة وتعديل قبل الاعتماد</Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {jobs.length > 0 && (
+        <details>
+          <summary className="small muted" style={{ cursor: 'pointer' }}>سجل التحليلات السابقة ({jobs.length})</summary>
+          <div className="list mt-2">{jobs.map(j => (
+            <div key={j.id} className="list-item">
+              <span className="grow small">{fmtDateTime(j.created_at)}{j.error ? ` — ${j.error}` : ''}</span>
+              <Badge tone={j.status === 'done' ? 'green' : j.status === 'failed' ? 'red' : 'gold'}>{j.status === 'done' ? 'مكتمل' : j.status === 'failed' ? 'فشل' : 'جارٍ'}</Badge>
+              {j.result && !match.is_approved && <Button small variant="ghost" onClick={() => setDraft(j.result)}>عرض</Button>}
+            </div>))}</div>
+        </details>
+      )}
+    </div>
+  );
+}
