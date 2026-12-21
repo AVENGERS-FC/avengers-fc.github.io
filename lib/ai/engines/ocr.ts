@@ -3,6 +3,8 @@ import { FIELD_LABEL, parsePlayerLines, parseTeamStats, suggestTop3 } from '../p
 import { FC27_TABLE_BOX, parseFc27Table, voteFc27, type Fc27Row } from '../fc27';
 import { mergePanel } from '../fc27merge';
 import { TABLE_ROWS } from '../fc27panel';
+import { parseScoreBanner, voteScore, type ScoreRead } from '../fc27score';
+import type { AnalysisDraft } from '../engine';
 
 /** يقص جدول "أداء اللاعبين" من الإطار ويكبّره ويعكس ألوانه (نص داكن على خلفية فاتحة) لقراءة أدق */
 async function cropFc27Table(blob: Blob, B: { x: number; y: number; w: number; h: number } = FC27_TABLE_BOX): Promise<Blob> {
@@ -20,6 +22,24 @@ async function cropFc27Table(blob: Blob, B: { x: number; y: number; w: number; h
   for (let i = 0; i < px.length; i += 4) { const v = 255 - (px[i] - mn) * k; px[i] = px[i + 1] = px[i + 2] = v; }
   ctx.putImageData(img, 0, 0);
   return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('تعذّر تجهيز الصورة'))), 'image/png'));
+}
+
+/** يضيف النتيجة المقروءة من الشريط ويتأكد أنها تطابق أهداف الفريق في لوحة الملخص */
+function withScore(d: AnalysisDraft, reads: (ScoreRead | null)[]): AnalysisDraft {
+  if (!reads.length) return d;
+  const v = voteScore(reads);
+  const review = [...(d.review || [])];
+  if (!v.score) {
+    review.push(v.frames ? 'النتيجة في الشريط ما انقرأت بشكل مؤكد — اكتبها تحت' : 'ما لقيت شريط النتيجة في المقطع — اكتبها تحت');
+    return { ...d, review };
+  }
+  if (d.our_score != null && d.our_score !== v.score.ours)
+    review.push(`النتيجة في الشريط ${v.score.ours}-${v.score.theirs} لكن أهداف الفريق في لوحة الملخص ${d.our_score}`);
+  return {
+    ...d, our_score: v.score.ours, their_score: v.score.theirs, review,
+    unavailable: d.unavailable.filter(u => !u.startsWith('النتيجة') && !u.startsWith('أهداف الخصم')),
+    summary: `النتيجة: AVENGERS ${v.score.ours} - ${v.score.theirs} ${v.score.opponent} (${v.agree} قراءات متطابقة). ` + (d.summary || ''),
+  };
 }
 
 /**
@@ -42,7 +62,17 @@ export const ocrEngine: AnalysisEngine = {
     const tableFrames: Fc27Row[][] = [];
     let tableText = '';
     const rowPlayer = new Map<number, Fc27Row>();
+    const scoreReads: (ScoreRead | null)[] = [];
     try {
+      // 0) شريط النتيجة: "LAROGA 1-2 AVENGERS" — نوقف أول ما تتفق 3 قراءات
+      await worker.setParameters({ tessedit_pageseg_mode: '6' as any });
+      for (const b of input.scoreCrops || []) {
+        onProgress?.(0, 'قراءة النتيجة…');
+        const { data } = await worker.recognize(await cropFc27Table(b, { x: 0, y: 0, w: 1, h: 1 }));
+        scoreReads.push(parseScoreBanner(data.text));
+        const v = voteScore(scoreReads);
+        if (v.score && v.agree >= 3) break;
+      }
       // 1) جدول "أداء اللاعبين" في FC 27: يُقرأ من كل إطار ثم تصويت الأغلبية
       await worker.setParameters({ tessedit_pageseg_mode: '6' as any });
       for (let i = 0; i < input.images.length; i++) {
@@ -74,8 +104,8 @@ export const ocrEngine: AnalysisEngine = {
     if (tableFrames.some(f => f.length >= 3)) {
       const voted = voteFc27(tableFrames);
       const missing = input.players.length - voted.length;
-      if (input.panel?.players.length) return mergePanel(voted, input.panel, rowPlayer, input.players.length, tableFrames.length, tableText);
-      return {
+      if (input.panel?.players.length) return withScore(mergePanel(voted, input.panel, rowPlayer, input.players.length, tableFrames.length, tableText), scoreReads);
+      return withScore({
         our_score: null, their_score: null,
         team: { possession: null, shots: null, shots_on_target: null, team_passes: null, team_tackles: null, opp_shots: null },
         goals: [],
@@ -85,7 +115,7 @@ export const ocrEngine: AnalysisEngine = {
         summary: `قرأت جدول "أداء اللاعبين" من ${tableFrames.length} إطار وتعرفت على ${voted.length} لاعب (المركز والتقييم والأهداف والصناعة)${missing > 0 ? `، و${missing} من قائمة النادي ما كانوا في الجدول` : ''}.`,
         unavailable: ['النتيجة (أدخلها تحت)', 'تصديات الحارس وركلات الجزاء (يدوي)'],
         raw_text: tableText.slice(0, 6000),
-      };
+      }, scoreReads);
     }
 
     const parsed = parsePlayerLines(text, input.players, input.options.columns);

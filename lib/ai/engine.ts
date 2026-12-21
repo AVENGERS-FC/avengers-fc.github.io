@@ -28,6 +28,8 @@ export type AnalysisInput = {
   panel?: { players: PanelPlayer[]; team: PanelTeam; summaryFrames: number };
   /** صورة صف اللاعب المضاء في الجدول لكل صف قُرئت لوحته — لمعرفة من هو اللاعب */
   rowBands?: { row: number; blob: Blob }[];
+  /** قصاصات شريط النتيجة أعلى اليمين (من المقطع) */
+  scoreCrops?: Blob[];
 };
 
 export type PlayerDraft = {

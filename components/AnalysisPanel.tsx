@@ -5,6 +5,7 @@ import { ENGINES, getEngine, type AnalysisDraft, type AnalysisOptions } from '@/
 import { FIELD_LABEL, type PlayerField } from '@/lib/ai/parse';
 import { FC27_TABLE_BOX } from '@/lib/ai/fc27';
 import { PanelTracker, readPanel, summarizePanels } from '@/lib/ai/fc27panel';
+import { SCORE_BOX } from '@/lib/ai/fc27score';
 import { fmtDateTime } from '@/lib/format';
 import { Badge, Button, Field, Notice, Select, useToast } from './ui';
 
@@ -34,7 +35,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
   const [progress, setProgress] = useState<{ p: number; label: string } | null>(null);
   const [draft, setDraft] = useState<AnalysisDraft | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const panelRef = useRef<{ panel: ReturnType<typeof summarizePanels>; bands: { row: number; blob: Blob }[] } | null>(null);
+  const panelRef = useRef<{ panel: ReturnType<typeof summarizePanels> | undefined; bands: { row: number; blob: Blob }[]; scoreCrops: Blob[] } | null>(null);
   const [pendingScan, setPendingScan] = useState(false);
   const [score, setScore] = useState<{ ours: string; theirs: string }>({ ours: match.our_score != null ? String(match.our_score) : '', theirs: match.their_score != null ? String(match.their_score) : '' });
   const withScore = (d: AnalysisDraft): AnalysisDraft => ({ ...d,
@@ -114,6 +115,10 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
       const pc = document.createElement('canvas'); pc.width = Math.round(v.videoWidth * k); pc.height = Math.round(v.videoHeight * k);
       const pctx = pc.getContext('2d', { willReadFrequently: true })!;
       const tracker = new PanelTracker(); const bands = new Map<number, Blob>();
+      // شريط النتيجة أعلى اليمين: نقص منطقته كل 0.3 ثانية لما يكون فيها نص أبيض
+      const scoreCrops: Blob[] = []; let lastScoreT = -99;
+      const cropScore = () => new Promise<Blob | null>(res => { const c = document.createElement('canvas'); const S = SCORE_BOX; c.width = Math.round(v.videoWidth * S.w); c.height = Math.round(v.videoHeight * S.h); c.getContext('2d')!.drawImage(v, v.videoWidth * S.x, v.videoHeight * S.y, c.width, c.height, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/png'); });
+      const bannerInk = (d: Uint8ClampedArray, w: number, h: number) => { let ink = 0, tot = 0; for (let y = Math.floor(h * 0.05); y < h * 0.11; y++) for (let x = Math.floor(w * 0.6); x < w * 0.95; x++) { const i = (y * w + x) * 4; tot++; if (Math.min(d[i], d[i + 1], d[i + 2]) > 170) ink++; } return ink / tot; };
       const seek = (t: number) => new Promise<void>(res => { const done = () => res(); v.addEventListener('seeked', done, { once: true }); v.currentTime = t; setTimeout(done, 1500); });
       const grab = () => new Promise<Blob | null>(res => { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d')!.drawImage(v, 0, 0); c.toBlob(b => res(b), 'image/png'); });
       let prev: Uint8Array | null = null; const kept: Img[] = [];
@@ -128,13 +133,16 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
         }
         prev = g;
         pctx.drawImage(v, 0, 0, pc.width, pc.height);
-        const pr = readPanel({ width: pc.width, height: pc.height, data: pctx.getImageData(0, 0, pc.width, pc.height).data }, t);
+        const pdata = pctx.getImageData(0, 0, pc.width, pc.height).data;
+        const ink = bannerInk(pdata, pc.width, pc.height);
+        if (scoreCrops.length < 24 && t - lastScoreT >= 0.3 && ink > 0.01 && ink < 0.4) { const b = await cropScore(); if (b) { scoreCrops.push(b); lastScoreT = t; } }
+        const pr = readPanel({ width: pc.width, height: pc.height, data: pdata }, t);
         if (tracker.feed(pr) && !bands.has(pr.hl)) { const b = await grab(); if (b) bands.set(pr.hl, b); }
         setProgress({ p: t / dur, label: `مسح المقطع… ${bands.size} لاعب انقرأت لوحته` });
       }
       setProgress(null);
       if (!kept.length) { toast('ما لقيت شاشات إحصائيات ثابتة في المقطع — وقّف المقطع على شاشة الإحصائيات ثانيتين أو أكثر', 'red'); return; }
-      panelRef.current = tracker.samples.length ? { panel: summarizePanels(tracker.samples), bands: [...bands].map(([row, blob]) => ({ row, blob })) } : null;
+      panelRef.current = { panel: tracker.samples.length ? summarizePanels(tracker.samples) : undefined, bands: [...bands].map(([row, blob]) => ({ row, blob })), scoreCrops };
       setImages(kept);
       await analyze(kept);
     } catch (e) { setProgress(null); toast(errMsg(e), 'red'); }
@@ -154,7 +162,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
       jobId = ins.data.id;
       const d = await engine.analyze(
         { matchId: match.id, images: list.map(i => i.blob), players: players.map(p => ({ id: p.id, name: p.name, fc_id: p.fc_id })), options: opts,
-          panel: panelRef.current?.panel, rowBands: panelRef.current?.bands },
+          panel: panelRef.current?.panel, rowBands: panelRef.current?.bands, scoreCrops: panelRef.current?.scoreCrops },
         (p, label) => setProgress({ p, label }));
       await supabase.from('analysis_jobs').update({ status: 'done', result: d }).eq('id', jobId);
       setDraft(d);

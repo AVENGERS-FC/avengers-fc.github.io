@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "npx serve out",
     "typecheck": "tsc --noEmit",
-    "test": "tsx lib/ai/parse.test.ts && tsx lib/ai/fc27.test.ts && tsx lib/ai/fc27panel.test.ts && tsx lib/ai/fc27merge.test.ts"
+    "test": "tsx lib/ai/parse.test.ts && tsx lib/ai/fc27.test.ts && tsx lib/ai/fc27panel.test.ts && tsx lib/ai/fc27merge.test.ts && tsx lib/ai/fc27score.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
