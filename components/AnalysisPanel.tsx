@@ -57,6 +57,12 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
   useEffect(() => () => urls.current.forEach(u => URL.revokeObjectURL(u)), []); // تنظيف الذاكرة عند مغادرة الصفحة
   const track = (u: string) => { urls.current.push(u); return u; };
 
+  // كل الـ hooks لازم تكون قبل أي return مبكر، وإلا React يطيح الصفحة (Rendered more hooks than during the previous render)
+  useEffect(() => {
+    if (pendingScan && videoUrl && videoRef.current) { setPendingScan(false); autoScan(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScan, videoUrl]);
+
   const engine = getEngine(settings?.ai_engine);
   if (!settings) return null;
   if (!settings.ai_analysis_enabled || !engine) {
@@ -149,11 +155,6 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
       await analyze(kept);
     } catch (e) { setProgress(null); toast(errMsg(e), 'red'); }
   }
-  useEffect(() => {
-    if (pendingScan && videoUrl && videoRef.current) { setPendingScan(false); autoScan(); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingScan, videoUrl]);
-
   async function analyze(list: Img[] = images) {
     if (!engine) return;
     setDraft(null);
