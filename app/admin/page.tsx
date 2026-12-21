@@ -85,11 +85,11 @@ function Members() {
       <Card title="الحسابات والصلاحيات">
         {!isSuper && <Notice tone="blue">تغيير الصلاحيات متاح للـ Super Admin فقط.</Notice>}
         <div className="table-wrap mt-2"><table className="table">
-          <thead><tr><th>الحساب</th><th>ملف اللاعب</th><th>الصلاحية</th><th>العقود</th></tr></thead>
+          <thead><tr><th>الحساب</th><th>ملف اللاعب</th><th>الصلاحية</th><th>العقود</th>{isSuper && <th>طرد</th>}</tr></thead>
           <tbody>{users.map(u => { const p = players.find(x => x.user_id === u.id); return (
             <tr key={u.id}>
               <td><b>{u.display_name}</b><div className="muted small">منذ {fmtDate(u.created_at)}</div></td>
-              <td>{p ? <span>{p.name} {p.status === 'suspended' && <Badge tone="red">معلّق</Badge>}</span> : <span className="muted small">لا يوجد</span>}</td>
+              <td>{p ? <span>{p.name} {p.kicked_at ? <Badge tone="red">مطرود</Badge> : p.status === 'suspended' && <Badge tone="red">معلّق</Badge>}</span> : <span className="muted small">لا يوجد</span>}</td>
               <td>{isSuper && u.id !== profile?.id ? (
                 <Select value={u.role} disabled={busy === 'r' + u.id} onChange={e => setRole(u, e.target.value, u.can_manage_contracts)} style={{ minHeight: 36, width: 140 }}>
                   {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -97,6 +97,12 @@ function Members() {
               <td>{u.role === 'super_admin' ? <Badge tone="green">كامل</Badge> : u.role === 'admin' ? (
                 isSuper ? <label className="check"><input type="checkbox" checked={u.can_manage_contracts} onChange={e => setRole(u, u.role, e.target.checked)} /> مخوّل</label>
                   : u.can_manage_contracts ? <Badge tone="green">مخوّل</Badge> : <span className="muted">—</span>) : <span className="muted">—</span>}</td>
+              {isSuper && <td>{p && !p.kicked_at && u.id !== profile?.id && u.role !== 'super_admin' ? (
+                <Button small variant="danger" loading={busy === 'k' + p.id} onClick={async () => {
+                  const reason = prompt(`طرد ${p.name} من النادي؟\nيفقد الدخول للنادي، وما يرجع إلا لو قدّم طلب انضمام وأنت قبلته.\n\nسبب الطرد (اختياري):`);
+                  if (reason === null) return;
+                  if (await run('k' + p.id, async () => supabase.rpc('kick_player', { p_player: p.id, p_reason: reason || null }), `تم طرد ${p.name}`)) reload();
+                }}>🚫 طرد</Button>) : <span className="muted">—</span>}</td>}
             </tr>); })}</tbody></table></div>
       </Card>
       <Card title="لاعبون بدون حساب" actions={<Button small onClick={() => setManual({ name: '', fc_id: '', primary_position: 'ST' })}>+ إضافة لاعب يدوياً</Button>}>

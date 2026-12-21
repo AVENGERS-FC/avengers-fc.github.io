@@ -6,7 +6,7 @@ import { supabase, isConfigured } from './supabase';
 export type Profile = { id: string; display_name: string; role: 'super_admin' | 'admin' | 'player'; can_manage_contracts: boolean };
 export type Player = {
   id: string; user_id: string | null; name: string; fc_id: string; primary_position: string;
-  secondary_position: string | null; avatar_url: string | null; bio: string | null; status: 'active' | 'suspended';
+  secondary_position: string | null; avatar_url: string | null; bio: string | null; status: 'active' | 'suspended'; kicked_at?: string | null; kick_reason?: string | null;
   shirt_number: number | null; joined_at: string;
 };
 

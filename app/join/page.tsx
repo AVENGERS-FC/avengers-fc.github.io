@@ -8,11 +8,11 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Logo, Notice, Sel
 import Link from 'next/link';
 
 export default function JoinPage() {
-  const { session, profile, isMember, refresh, signOut } = useAuth();
+  const { session, profile, player, isMember, refresh, signOut } = useAuth();
   const { data: reqs, loading, error, reload } = useData(
     () => q(supabase.from('membership_requests').select('*').eq('user_id', session!.user.id).order('created_at', { ascending: false })),
     [session?.user.id]);
-  const [f, setF] = useState({ name: profile?.display_name || '', fc_id: '', primary_position: 'ST', secondary_position: '', extra_info: '' });
+  const [f, setF] = useState({ name: player?.name || profile?.display_name || '', fc_id: player?.fc_id || '', primary_position: 'ST', secondary_position: '', extra_info: '' });
   const { busy, run } = useAction();
 
   if (isMember) {
@@ -50,6 +50,8 @@ export default function JoinPage() {
         </Card>
       ) : (
         <Card title="طلب الانضمام">
+          {player?.kicked_at && <Notice tone="red">تم طردك من نادي AVENGERS{player.kick_reason ? `: ${player.kick_reason}` : ''}. تقدر ترسل طلب انضمام جديد، والإدارة تقرر.</Notice>}
+          {player && !player.kicked_at && player.status === 'suspended' && <Notice tone="red">عضويتك معلّقة حالياً — تواصل مع الإدارة.</Notice>}
           {last?.status === 'rejected' && <Notice tone="red">تم رفض طلبك السابق{last.review_note ? `: ${last.review_note}` : ''}. يمكنك التقديم مجدداً.</Notice>}
           <form className="form mt-3" onSubmit={submit}>
             <Field label="اسم اللاعب"><Input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} required minLength={2} /></Field>

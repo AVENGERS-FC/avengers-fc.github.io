@@ -156,3 +156,31 @@ select 'team stats on open match ok: ' || possession from matches where opponent
 -- notifications still created with push trigger but no pg_net
 select 'notif count >0: ' || (count(*)>0) from notifications;
 reset role;
+
+-- ===== طرد لاعب (Super Admin فقط) ثم رجوعه بطلب جديد =====
+select pg_temp.as_user('00000000-0000-0000-0000-000000000005'); set role authenticated;
+select pg_temp.expect_fail($$select kick_player((select id from players where fc_id='ST9'))$$,'player kicking');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002'); set role authenticated;
+select pg_temp.expect_fail($$select kick_player((select id from players where fc_id='CM8'))$$,'admin (not super) kicking');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+select kick_player((select id from players where fc_id='CM8'), 'غياب متكرر');
+reset role;
+do $$ begin
+  if (select status from players where fc_id='CM8') <> 'suspended' or (select kicked_at from players where fc_id='CM8') is null then raise exception 'kick not applied'; end if;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000005'); set role authenticated;
+do $$ begin if public.is_member() then raise exception 'kicked player still member'; end if; end $$;
+select 'kicked sees players=' || count(*) from players;
+insert into membership_requests(user_id,name,fc_id,primary_position) values (auth.uid(),'Mid','CM8','CM');
+select pg_temp.expect_fail($$insert into membership_requests(user_id,name,fc_id,primary_position) values (auth.uid(),'Mid','CM8','CM')$$,'second pending request');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+select review_membership((select id from membership_requests where user_id='00000000-0000-0000-0000-000000000005' and status='pending'), true);
+reset role;
+do $$ begin
+  if (select status from players where fc_id='CM8') <> 'active' or (select kicked_at from players where fc_id='CM8') is not null then raise exception 'rejoin failed'; end if;
+  if (select count(*) from players where fc_id='CM8') <> 1 then raise exception 'duplicate player on rejoin'; end if;
+end $$;
+\echo '--- kick + rejoin ok'
