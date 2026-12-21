@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { errMsg } from '@/lib/supabase';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -106,16 +107,21 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
     if (!open) return;
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    // نقفل تمرير الصفحة خلف النافذة (الجوال)
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', h); document.body.style.overflow = prev; };
   }, [open, onClose]);
-  if (!open) return null;
-  return (
+  if (!open || typeof document === 'undefined') return null;
+  // النافذة تُرسم مباشرة في body (فوق الشريط العلوي والسفلي) عشان حركة دخول الصفحة ما تحبسها داخلها
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" role="dialog" aria-modal onClick={e => e.stopPropagation()}>
-        <div className="card-head"><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="إغلاق">✕</button></div>
+        <div className="card-head modal-head"><h2>{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="إغلاق">✕</button></div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
