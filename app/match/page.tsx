@@ -12,6 +12,7 @@ import { StatsEditor, bestRatingOf, emptyRow, previewPoints, saveMatchStats, typ
 import { AnalysisPanel } from '@/components/AnalysisPanel';
 import { TeamStatsEditor, TeamStatsView, type TeamStatsRow } from '@/components/TeamStatsEditor';
 import type { AnalysisDraft } from '@/lib/ai/engine';
+import { LEG_LABEL, decideQualification, firstLegOf, type Leg } from '@/lib/cup';
 
 export default function Page() {
   return <Suspense fallback={<Loading />}><MatchPage /></Suspense>;
@@ -42,7 +43,9 @@ function MatchPage() {
       q<any>(supabase.from('tournament_matches').select('stage, tournaments(id,name)').eq('match_id', id).maybeSingle()),
       q<any[]>(supabase.from('match_players').select('*').eq('match_id', id)),
     ]);
-    return { match, stats, ratings, points, att, players, tm, mps };
+    // مباريات نفس الخصم (للذهاب والإياب)
+    const vs = await q<any[]>(supabase.from('matches').select('id,opponent,scheduled_at,leg,status,our_score,their_score,qualified').ilike('opponent', match.opponent.trim()));
+    return { match, stats, ratings, points, att, players, tm, mps, vs };
   }, [id]);
 
   const rows: StatRow[] = useMemo(() => {
@@ -78,8 +81,10 @@ function MatchPage() {
     }
     await saveMatchStats(m.id, [...base.values()], players);
     const t = d.team || ({} as any);
-    // النادي يلعب كؤوس فقط: فوز = تأهل، خسارة = خروج، تعادل (ترجيح) = يبقى مثل ما حددته الإدارة
-    const qualified = ours !== theirs ? ours > theirs : !!m.qualified;
+    // الكأس ذهاب وإياب: الذهاب ما يحسم، الإياب يحسم بالمجموع، والفاصلة تحسم عند تعادل المجموع
+    const all = await q<any[]>(supabase.from('matches').select('id,opponent,scheduled_at,leg,status,our_score,their_score,qualified').eq('is_approved', true));
+    const cup = decideQualification(m, ours, theirs, all);
+    const qualified = cup.qualified;
     const upd = await supabase.from('matches').update({ our_score: ours, their_score: theirs, status: 'completed', qualified,
       possession: t.possession ?? m.possession, shots: t.shots ?? m.shots, shots_on_target: t.shots_on_target ?? m.shots_on_target,
       team_passes: t.team_passes ?? m.team_passes, team_tackles: t.team_tackles ?? m.team_tackles, opp_shots: t.opp_shots ?? m.opp_shots, team_stats_source: 'ai' }).eq('id', m.id);
@@ -87,6 +92,7 @@ function MatchPage() {
     const ap = await supabase.rpc('approve_match', { p_match: m.id });
     if (ap.error) throw ap.error;
     reload(); setTab('points');
+    return cup;
   }
 
   const applyDraft = (d: AnalysisDraft) => {
@@ -119,6 +125,7 @@ function MatchPage() {
             <Badge tone={m.status === 'live' ? 'red' : 'muted'}>{MATCH_STATUS[m.status]}</Badge>
             {m.status === 'completed' && (m.is_approved ? <Badge tone="green">✓ معتمدة</Badge> : <Badge tone="gold">بانتظار الاعتماد</Badge>)}
             {m.their_score === 0 && m.our_score != null && <Badge tone="green">🧤 كلين شيت</Badge>}
+            {m.leg && <Badge tone="gold">{LEG_LABEL[m.leg as Leg]}</Badge>}
             {data!.tm?.tournaments && <Link href={`/tournament?id=${data!.tm.tournaments.id}`}><Badge tone="blue">🏆 {data!.tm.tournaments.name}{data!.tm.stage ? ` · ${data!.tm.stage}` : ''}</Badge></Link>}
           </div>
           <span className="muted small">{fmtDateTime(m.scheduled_at)}</span>
@@ -133,9 +140,21 @@ function MatchPage() {
             <span className="avatar avatar-fallback" style={{ width: 64, height: 64, fontSize: 22 }}>{m.opponent.slice(0, 2)}</span><b>{m.opponent}</b>
           </div>
         </div>
+        {m.leg === 'second' && m.our_score != null && (() => {
+          const f = firstLegOf(m, data!.vs.filter((x: any) => x.status === 'completed'));
+          if (!f) return null;
+          const o = m.our_score + f.our_score!, t = m.their_score + f.their_score!;
+          return <p className="center mt-2"><b>مجموع الذهاب والإياب: AVENGERS {o} - {t} {m.opponent}</b> {o > t ? '✅ تأهلنا' : o < t ? '— خرجنا' : '— تعادل، فيه فاصلة'}</p>;
+        })()}
         {isAdmin && (
           <div className="row gap-2 wrap mt-4">
             <Button small variant="ghost" onClick={() => setEditing(true)}>تعديل المباراة</Button>
+            {!m.is_approved && (
+              <select className="input input-sm" style={{ width: 'auto', minHeight: 34 }} aria-label="الجولة" value={m.leg || ''} disabled={busy === 'leg'}
+                onChange={async e => { const v = e.target.value || null; if (await run('leg', async () => supabase.from('matches').update({ leg: v }).eq('id', m.id), 'تم تحديد الجولة')) reload(); }}>
+                <option value="">الجولة؟</option><option value="first">ذهاب</option><option value="second">إياب</option><option value="decider">فاصلة</option>
+              </select>
+            )}
             {!m.is_approved && <Button small variant="outline" onClick={() => setTab('ai')}>📹 إدراج مقطع الإحصائيات</Button>}
             {!m.is_approved && (
               <label className="check small" style={{ alignSelf: 'center' }}>

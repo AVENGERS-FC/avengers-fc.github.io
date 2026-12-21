@@ -291,7 +291,8 @@ export type GkResult = { row: number; saves: number; penalty_saves: number; conc
 export function summarizeGk(samples: GkRead[], theirScore?: number | null, gkRows?: Set<number>): GkResult | null {
   const groups = new Map<string, GkRead[]>();
   for (const s of samples) {
-    if (gkRows && !gkRows.has(s.hl)) continue; // فقط صف الحارس (مركزه GK في الجدول) const k = s.hl + ':' + s.v.join(','); groups.set(k, [...(groups.get(k) || []), s]); }
+    if (gkRows && !gkRows.has(s.hl)) continue; // فقط صف الحارس (مركزه GK في الجدول)
+    const k = s.hl + ':' + s.v.join(','); groups.set(k, [...(groups.get(k) || []), s]); }
   let cands = [...groups.values()];
   if (theirScore != null) cands = cands.filter(g => Number(g[0].v[3]) === theirScore);
   const nonZero = cands.filter(g => g[0].v.some(x => x !== '0'));

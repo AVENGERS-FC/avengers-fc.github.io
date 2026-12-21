@@ -58,6 +58,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/0007_lineup_attendance.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/0008a_points_kinds.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/0008b_titanium_points.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0009_cup_legs.sql
       - name: Run tests
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/security_and_points.test.sql

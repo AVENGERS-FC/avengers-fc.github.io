@@ -24,7 +24,7 @@ const brightness = (g: Uint8Array) => g.reduce((a, x) => a + x, 0) / g.length;
 const sigDiff = (a: Uint8Array, b: Uint8Array) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
 
 export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
-  match: any; players: any[]; onApply: (d: AnalysisDraft) => void; onApplyAndApprove?: (d: AnalysisDraft) => Promise<void>;
+  match: any; players: any[]; onApply: (d: AnalysisDraft) => void; onApplyAndApprove?: (d: AnalysisDraft) => Promise<{ note?: string; review?: string } | void>;
 }) {
   const toast = useToast();
   const [settings, setSettings] = useState<any>(null);
@@ -87,7 +87,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
   async function approveDraft(d: AnalysisDraft) {
     if (!onApplyAndApprove) return;
     setApproving(true);
-    try { await onApplyAndApprove(withScore(d)); toast('تم الاعتماد واحتساب النقاط تلقائياً ✅'); }
+    try { const r = await onApplyAndApprove(withScore(d)); toast(`تم الاعتماد واحتساب النقاط تلقائياً ✅${r?.note ? ` — ${r.note}` : ''}`); if (r?.review) toast(r.review, 'red'); }
     catch (e) { toast(errMsg(e), 'red'); }
     finally { setApproving(false); }
   }
@@ -167,11 +167,13 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
           panel: panelRef.current?.panel, rowBands: panelRef.current?.bands, scoreCrops: panelRef.current?.scoreCrops, gk: panelRef.current?.gk },
         (p, label) => setProgress({ p, label }));
       await supabase.from('analysis_jobs').update({ status: 'done', result: d }).eq('id', jobId);
-      setDraft(d);
       const ds = withScore(d);
       if (d.our_score != null && score.ours !== '' && Number(score.ours) !== d.our_score)
         d.review = [...(d.review || []), `أهداف AVENGERS في المقطع ${d.our_score} وأنت كاتب ${score.ours}`];
-      const review = d.review || [];
+      const review = [...(d.review || [])];
+      if (!match.leg) review.push('حدد الجولة (ذهاب / إياب / فاصلة) فوق ثم اضغط اعتماد');
+      d.review = review;
+      setDraft({ ...d });
       if (autoApprove && onApplyAndApprove && !match.is_approved && d.players.length && ds.our_score != null && ds.their_score != null && !review.length) {
         await approveDraft(d);
       } else toast(review.length ? `اكتمل التحليل — فيه ${review.length} نقطة تحتاج مراجعتك قبل الاعتماد` : ds.their_score == null ? 'اكتمل التحليل — اكتب أهداف الخصم ثم اضغط اعتماد' : 'اكتمل التحليل — راجع المسودة قبل التطبيق', review.length ? 'red' : undefined);
@@ -186,6 +188,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
 
   return (
     <div className="stack">
+      {!match.leg && !match.is_approved && <Notice tone="red"><b>قبل رفع المقطع:</b> حدد الجولة فوق (ذهاب / إياب / فاصلة) عشان يحسب التأهل بمجموع المباراتين.</Notice>}
       <Notice tone="gold">النتائج مسودة فقط. لا يُحتسب أي شيء قبل مراجعتك واعتماد المباراة، وإعادة التحليل لا تكرر النقاط. الصور والفيديو تُعالج على جهازك ولا تُرفع لأي خادم.</Notice>
 
       {match.youtube_url && (
