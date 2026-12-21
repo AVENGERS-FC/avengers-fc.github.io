@@ -28,17 +28,18 @@ export default function ContractsPage() {
   const { contracts, payments, players } = data!;
   const total = contracts.reduce((a, c) => a + Number(c.total_value), 0);
   const paid = contracts.reduce((a, c) => a + Number(c.paid), 0);
+  const remaining = contracts.reduce((a, c) => a + Number(c.remaining), 0);
   const expiring = contracts.filter(c => c.days_left >= 0 && c.days_left <= 30);
 
   return (
     <div className="stack">
-      <PageHeader title="العقود والمستحقات" subtitle="🔒 سرّي — للإدارة المخوّلة فقط" actions={<Button onClick={() => setForm({ player_id: '', starts_on: '', ends_on: '', total_value: '', currency: 'SAR', notes: '' })}>+ عقد جديد</Button>} />
+      <PageHeader title="العقود والمستحقات" subtitle="🔒 سرّي — للإدارة المخوّلة فقط" actions={<Button onClick={() => setForm({ player_id: '', starts_on: '', ends_on: '', total_value: '', remaining_override: '', currency: 'SAR', notes: '' })}>+ عقد جديد</Button>} />
       {expiring.length > 0 && <Notice tone="gold">⏰ {expiring.length} عقد ينتهي خلال 30 يوماً: {expiring.map(c => `${c.player_name} (${c.days_left} يوم)`).join('، ')}</Notice>}
       <div className="grid g4">
         <Stat label="عدد العقود" value={contracts.length} />
         <Stat label="إجمالي القيمة" value={fmtMoney(total)} />
         <Stat label="المدفوع" value={fmtMoney(paid)} tone="green" />
-        <Stat label="المتبقي" value={fmtMoney(total - paid)} tone="gold" />
+        <Stat label="المتبقي" value={fmtMoney(remaining)} tone="gold" />
       </div>
       <Card>
         {contracts.length ? <div className="table-wrap"><table className="table">
@@ -54,7 +55,7 @@ export default function ContractsPage() {
               <td><div className="row gap-1">
                 <Button small onClick={() => setPay({ contract_id: c.id, amount: '', paid_on: new Date().toISOString().slice(0, 10), note: '' })}>+ دفعة</Button>
                 <Button small variant="ghost" onClick={() => setOpen(open === c.id ? null : c.id)}>السجل</Button>
-                <Button small variant="ghost" onClick={() => setForm({ ...c })}>تعديل</Button>
+                <Button small variant="ghost" onClick={() => setForm({ ...c, remaining_override: c.remaining_override ?? '' })}>تعديل</Button>
               </div></td>
             </tr>
             {open === c.id && <tr><td colSpan={7}>
@@ -72,7 +73,8 @@ export default function ContractsPage() {
       <Modal open={!!form} onClose={() => setForm(null)} title={form?.id ? 'تعديل العقد' : 'عقد جديد'}>
         {form && <form className="form" onSubmit={async e => {
           e.preventDefault();
-          const row = { player_id: form.player_id, starts_on: form.starts_on, ends_on: form.ends_on, total_value: Number(form.total_value), currency: form.currency, notes: form.notes || null };
+          const row = { player_id: form.player_id, starts_on: form.starts_on, ends_on: form.ends_on, total_value: Number(form.total_value), currency: form.currency, notes: form.notes || null,
+            remaining_override: form.remaining_override === '' || form.remaining_override == null ? null : Number(form.remaining_override) };
           if (await run('save', async () => form.id ? supabase.from('contracts').update(row).eq('id', form.id) : supabase.from('contracts').insert(row), 'تم الحفظ')) { setForm(null); reload(); }
         }}>
           <Field label="اللاعب"><Select value={form.player_id} onChange={e => setForm({ ...form, player_id: e.target.value })} required disabled={!!form.id}>
@@ -81,6 +83,8 @@ export default function ContractsPage() {
             <Field label="بداية العقد"><Input type="date" value={form.starts_on} onChange={e => setForm({ ...form, starts_on: e.target.value })} required /></Field>
             <Field label="نهاية العقد"><Input type="date" value={form.ends_on} onChange={e => setForm({ ...form, ends_on: e.target.value })} required /></Field>
             <Field label="قيمة العقد"><Input type="number" min={0} step="0.01" value={form.total_value} onChange={e => setForm({ ...form, total_value: e.target.value })} required /></Field>
+            <Field label="المتبقي (اختياري)" hint="اكتب أي رقم. لو تركته فاضي ينحسب تلقائياً: القيمة − المدفوع">
+              <Input type="number" min={0} step="0.01" value={form.remaining_override} placeholder="تلقائي" onChange={e => setForm({ ...form, remaining_override: e.target.value })} /></Field>
             <Field label="العملة"><Select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>{['SAR', 'USD', 'AED', 'KWD', 'EUR'].map(c => <option key={c}>{c}</option>)}</Select></Field>
           </div>
           <Field label="ملاحظات الإدارة"><Textarea value={form.notes || ''} onChange={e => setForm({ ...form, notes: e.target.value })} /></Field>
@@ -91,7 +95,13 @@ export default function ContractsPage() {
       <Modal open={!!pay} onClose={() => setPay(null)} title="تسجيل دفعة">
         {pay && <form className="form" onSubmit={async e => {
           e.preventDefault();
-          if (await run('pay', async () => supabase.from('payments').insert({ ...pay, amount: Number(pay.amount), note: pay.note || null }), 'تم تسجيل الدفعة')) { setPay(null); reload(); }
+          // إذا المتبقي مكتوب يدوياً، الدفعة تنقص منه
+          const c = contracts.find(x => x.id === pay.contract_id);
+          if (await run('pay', async () => {
+            const r = await supabase.from('payments').insert({ ...pay, amount: Number(pay.amount), note: pay.note || null });
+            if (r.error || c?.remaining_override == null) return r;
+            return supabase.from('contracts').update({ remaining_override: Math.max(0, Number(c.remaining_override) - Number(pay.amount)) }).eq('id', c.id);
+          }, 'تم تسجيل الدفعة')) { setPay(null); reload(); }
         }}>
           <Field label="المبلغ"><Input type="number" min={0.01} step="0.01" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} required /></Field>
           <Field label="تاريخ الدفع"><Input type="date" value={pay.paid_on} onChange={e => setPay({ ...pay, paid_on: e.target.value })} required /></Field>
