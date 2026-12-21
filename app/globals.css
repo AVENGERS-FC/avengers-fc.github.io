@@ -507,4 +507,4 @@ a.list-item:hover { background: #172C4540; }
 @media (min-width: 961px) { .club-hero-top { padding-inline-end: 96px; } }
 
 /* الخط المعتمد: IBM Plex Sans Arabic Bold لكل الموقع */
-body, body *:not(svg):not(svg *) { font-family: var(--font-main), 'IBM Plex Sans Arabic', -apple-system, sans-serif; font-weight: 700 !important; }
+body, body *:not(svg):not(svg *) { font-family: var(--font-main, 'IBM Plex Sans Arabic'), 'IBM Plex Sans Arabic', -apple-system, BlinkMacSystemFont, 'SF Arabic', 'Noto Sans Arabic', sans-serif; font-weight: 700 !important; }
