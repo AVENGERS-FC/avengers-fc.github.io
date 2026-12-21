@@ -10,6 +10,7 @@ import { Avatar, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Logo, Mod
 import { MatchForm } from '@/components/MatchForm';
 import { StatsEditor, bestRatingOf, emptyRow, previewPoints, saveMatchStats, type StatRow } from '@/components/StatsEditor';
 import { AnalysisPanel } from '@/components/AnalysisPanel';
+import { ErrorCatcher } from '@/components/ErrorCatcher';
 import { TeamStatsEditor, TeamStatsView, type TeamStatsRow } from '@/components/TeamStatsEditor';
 import type { AnalysisDraft } from '@/lib/ai/engine';
 import { LEG_LABEL, decideQualification, firstLegOf, type Leg } from '@/lib/cup';
@@ -271,7 +272,7 @@ function MatchPage() {
       )}
 
       {tab === 'ai' && isAdmin && (
-        <Card title="تحليل الفيديو بالذكاء الاصطناعي"><AnalysisPanel match={m} players={players} onApply={applyDraft} onApplyAndApprove={autoApprove} /></Card>
+        <Card title="تحليل الفيديو بالذكاء الاصطناعي"><ErrorCatcher label="لوحة التحليل"><AnalysisPanel match={m} players={players} onApply={applyDraft} onApplyAndApprove={autoApprove} /></ErrorCatcher></Card>
       )}
 
       <Modal open={editing} onClose={() => setEditing(false)} title="تعديل المباراة">
