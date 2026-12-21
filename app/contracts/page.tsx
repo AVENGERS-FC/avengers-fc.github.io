@@ -29,7 +29,7 @@ export default function ContractsPage() {
   const total = contracts.reduce((a, c) => a + Number(c.total_value), 0);
   const paid = contracts.reduce((a, c) => a + Number(c.paid), 0);
   const remaining = contracts.reduce((a, c) => a + Number(c.remaining), 0);
-  const expiring = contracts.filter(c => c.days_left >= 0 && c.days_left <= 30);
+  const expiring = contracts.filter(c => !c.paused_at && c.days_left >= 0 && c.days_left <= 30);
 
   return (
     <div className="stack">
@@ -51,9 +51,18 @@ export default function ContractsPage() {
               <td className="num">{fmtMoney(c.total_value, c.currency)}</td>
               <td className="num" style={{ color: 'var(--green)' }}>{fmtMoney(c.paid, c.currency)}</td>
               <td className="num gold">{fmtMoney(c.remaining, c.currency)}</td>
-              <td>{c.days_left < 0 ? <Badge tone="red">منتهٍ</Badge> : c.days_left <= 30 ? <Badge tone="gold">ينتهي خلال {c.days_left} يوم</Badge> : <Badge tone="green">ساري</Badge>}</td>
+              <td>{c.paused_at ? <Badge tone="blue">⏸️ موقوف منذ {fmtDate(c.paused_at)} · باقي {c.days_left} يوم</Badge>
+                : c.days_left < 0 ? <Badge tone="red">منتهٍ</Badge> : c.days_left <= 30 ? <Badge tone="gold">ينتهي خلال {c.days_left} يوم</Badge> : <Badge tone="green">ساري</Badge>}
+                {c.paused_days > 0 && <div className="muted small">أوقف {c.paused_days} يوم سابقاً</div>}</td>
               <td><div className="row gap-1">
                 <Button small onClick={() => setPay({ contract_id: c.id, amount: '', paid_on: new Date().toISOString().slice(0, 10), note: '' })}>+ دفعة</Button>
+                {c.paused_at
+                  ? <Button small variant="outline" loading={busy === 'r' + c.id} onClick={async () => {
+                      if (confirm(`استكمال عقد ${c.player_name}؟ الأيام الموقوفة تنضاف لنهاية العقد.`) && await run('r' + c.id, async () => supabase.rpc('resume_contract', { cid: c.id }), 'تم الاستكمال — انضافت أيام الإيقاف لنهاية العقد')) reload();
+                    }}>▶️ استكمال</Button>
+                  : <Button small variant="ghost" loading={busy === 'p' + c.id} onClick={async () => {
+                      if (confirm(`إيقاف عقد ${c.player_name} مؤقتاً؟ أيام العقد تتوقف لين تضغط استكمال.`) && await run('p' + c.id, async () => supabase.rpc('pause_contract', { cid: c.id }), 'تم إيقاف العقد ⏸️')) reload();
+                    }}>⏸️ إيقاف</Button>}
                 <Button small variant="ghost" onClick={() => setOpen(open === c.id ? null : c.id)}>السجل</Button>
                 <Button small variant="ghost" onClick={() => setForm({ ...c, remaining_override: c.remaining_override ?? '' })}>تعديل</Button>
               </div></td>

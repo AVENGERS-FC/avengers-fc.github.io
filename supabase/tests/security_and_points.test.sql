@@ -74,6 +74,17 @@ insert into contracts(player_id,starts_on,ends_on,total_value) select id,'2026-1
 insert into payments(contract_id,amount) select id,400 from contracts;
 -- عقد ثاني للاعب آخر: لازم ما يشوفه SirMalk
 insert into contracts(player_id,starts_on,ends_on,total_value,notes) select id,'2026-12-01','2027-03-01',5000,'ملاحظة سرية' from players where fc_id='ST9';
+-- إيقاف واستكمال: 5 أيام إيقاف تنضاف لنهاية العقد، والأيام تتجمد وقت الإيقاف
+do $$ declare cid uuid; e0 date; d0 int; begin
+  select id, ends_on into cid, e0 from contracts where player_id=(select id from players where fc_id='SirMalk');
+  perform pause_contract(cid);
+  update contracts set paused_at = current_date - 5 where id = cid;
+  select days_left into d0 from v_contract_balances where id = cid;
+  if d0 <> (e0 - (current_date - 5)) then raise exception 'paused days_left not frozen'; end if;
+  perform resume_contract(cid);
+  if (select ends_on from contracts where id=cid) <> e0 + 5 or (select paused_days from contracts where id=cid) <> 5 or (select paused_at from contracts where id=cid) is not null
+    then raise exception 'resume did not extend contract'; end if;
+end $$;
 \echo '--- super admin contract balance'
 select player_name,total_value,paid,remaining,days_left from v_contract_balances;
 reset role;
@@ -88,6 +99,7 @@ do $$ begin
   if (select count(*) from my_contracts()) <> 1 then raise exception 'my_contracts: expected only own contract'; end if;
   if (select total_value from my_contracts()) <> 1000 or (select remaining from my_contracts()) <> 600 then raise exception 'my_contracts: wrong values'; end if;
   if (select count(*) from my_payments()) <> 1 then raise exception 'my_payments: expected 1'; end if;
+  begin perform pause_contract((select id from my_contracts())); raise exception 'player paused a contract'; exception when others then if sqlerrm = 'player paused a contract' then raise; end if; end;
 end $$;
 select 'my contracts ok=' || count(*) from my_contracts();
 select 'notif not mine=' || count(*) from notifications where user_id<>auth.uid();

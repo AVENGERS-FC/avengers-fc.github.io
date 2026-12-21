@@ -61,6 +61,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/0009_cup_legs.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/0010_contract_remaining.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/0011_my_contract.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/0012_contract_pause.sql
       - name: Run tests
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/security_and_points.test.sql
