@@ -1,9 +1,9 @@
 # AVENGERS CLUB — ملف التسليم (لأي جلسة عمل جديدة)
 
-- الكود: GitHub `Demirall/demirall.github.io` (فرع main، مستودع عام). أي push على main يُنشر تلقائياً على GitHub Pages.
-- الموقع: https://demirall.github.io (GitHub Pages عبر GitHub Actions — مجاني وبدون حد للنشرات).
+- الكود: GitHub `AVENGERS-FC/avengers-fc.github.io` (فرع main، مستودع عام). أي push على main يُنشر تلقائياً على GitHub Pages.
+- الموقع: https://avengers-fc.github.io (GitHub Pages عبر GitHub Actions — مجاني وبدون حد للنشرات).
 - قاعدة البيانات: Supabase مشروع `avengers-club` (ref: yebgcnhgchvszxejcfcy، منطقة Frankfurt).
-  - Auth: Site URL = الموقع، Redirect = `https://demirall.github.io/**`، تأكيد الإيميل مطفأ (الدخول للنادي بموافقة الإدارة).
+  - Auth: Site URL = الموقع، Redirect = `https://avengers-fc.github.io/**`، تأكيد الإيميل مطفأ (الدخول للنادي بموافقة الإدارة).
   - المهاجرات 0001→0008b مطبّقة (نظام نقاط تيتانيوم في 0008b). 0005 (الإشعارات الفورية) اختيارية وغير مفعّلة.
 - مفاتيح: رابط المشروع ومفتاح anon العام في .github/workflows (عامة بطبيعتها). مفتاح service_role لا يُستخدم ولا يوضع في الكود أبداً.
 - النسخ الاحتياطي لقاعدة البيانات لا يُشغّل من هذا المستودع لأنه عام (ملفات النسخ ستكون مكشوفة).

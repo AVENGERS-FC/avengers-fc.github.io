@@ -7,7 +7,7 @@ import { Providers } from './providers';
 const plex = IBM_Plex_Sans_Arabic({ subsets: ['arabic', 'latin'], weight: ['400', '500', '600', '700'], display: 'swap', variable: '--font-main' });
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://demirall.github.io'),
+  metadataBase: new URL('https://avengers-fc.github.io'),
   title: { default: 'AVENGERS — التطبيق الرسمي', template: '%s · AVENGERS' },
   applicationName: 'AVENGERS',
   description: 'التطبيق الرسمي لإدارة نادي AVENGERS في EA SPORTS FC 27 Pro Clubs',
