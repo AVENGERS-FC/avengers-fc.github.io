@@ -11,19 +11,20 @@ type NavItem = { href: string; label: string; icon: string; group: 'main' | 'clu
 const NAV: NavItem[] = [
   { href: '/', label: 'الرئيسية', icon: 'home', group: 'main' },
   { href: '/matches', label: 'المباريات', icon: 'ball', group: 'main' },
-  { href: '/standings', label: 'ترتيب النقاط', icon: 'points', group: 'main' },
+  { href: '/standings', label: 'ترتيب اللاعبين', icon: 'points', group: 'main' },
   { href: '/calendar', label: 'التقويم والحضور', icon: 'calendar', group: 'main' },
   { href: '/points-guide', label: 'كيف تنحسب النقاط', icon: 'star', group: 'main' },
+  { href: '/lineup', label: 'الفريق الأول (التشكيلة)', icon: 'pitch', group: 'club' },
   { href: '/players', label: 'اللاعبون', icon: 'users', group: 'club' },
-  { href: '/lineup', label: 'التشكيلة', icon: 'pitch', group: 'club' },
   { href: '/tournaments', label: 'البطولات', icon: 'trophy', group: 'club' },
   { href: '/analytics', label: 'تحليلات الأداء', icon: 'chart', group: 'club' },
   { href: '/awards', label: 'الجوائز', icon: 'medal', group: 'history' },
-  { href: '/hall-of-fame', label: 'قاعة الإنجازات', icon: 'crown', group: 'history' },
+  { href: '/hall-of-fame', label: 'الإنجازات', icon: 'crown', group: 'history' },
+  { href: '/notifications', label: 'الأخبار والإعلانات', icon: 'bell', group: 'history' },
   { href: '/admin', label: 'لوحة الإدارة', icon: 'shield', group: 'admin', admin: true },
   { href: '/contracts', label: 'العقود والمستحقات', icon: 'file', group: 'admin', contracts: true },
 ];
-const GROUPS: [NavItem['group'], string][] = [['main', ''], ['club', 'النادي'], ['history', 'التاريخ'], ['admin', 'الإدارة']];
+const GROUPS: [NavItem['group'], string][] = [['main', ''], ['club', 'النادي'], ['history', 'الإنجازات والأخبار'], ['admin', 'الإدارة']];
 const TABBAR = ['/', '/matches', '/standings', '/players'];
 const PUBLIC = ['/login'];
 const NON_MEMBER_OK = ['/join', '/profile', '/notifications'];

@@ -40,7 +40,8 @@ export default function LoginPage() {
       <div className="auth-card stack">
         <div className="center col" style={{ alignItems: 'center', gap: 10 }}>
           <Logo size={110} />
-          <h1 style={{ letterSpacing: 6, fontSize: 28 }}>AVENGERS</h1>
+          <h1 className="auth-title">AVENGERS</h1>
+          <p style={{ fontWeight: 700 }}>نادي الأبطال… هنا تُصنع الانتصارات 🏆</p>
           <p className="gold small" style={{ letterSpacing: 2 }}>EA SPORTS FC 27 · PRO CLUBS</p>
         </div>
         <div className="card">

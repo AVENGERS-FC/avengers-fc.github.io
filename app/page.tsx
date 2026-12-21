@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { useSeasons, sumByPlayer } from '@/lib/data';
 import { fmtDateTime, pct, resultOf } from '@/lib/format';
-import { Avatar, Card, Empty, ErrorBox, Loading, Logo, PageHeader, Stat, q, useData } from '@/components/ui';
+import { Avatar, Badge, Card, Empty, ErrorBox, Loading, Logo, PageHeader, Stat, q, useData } from '@/components/ui';
+import { MATCH_STATUS, MATCH_TYPES } from '@/lib/constants';
 import { Bars, FormGuide, LineChart, Ring } from '@/components/charts';
 import { MatchCard, type Match } from '@/components/MatchCard';
 import { SeasonPicker } from '@/components/SeasonPicker';
@@ -53,26 +54,51 @@ export default function Dashboard() {
 
   return (
     <div className="stack">
-      <PageHeader title="لوحة التحكم" subtitle={`أهلاً ${player?.name || profile?.display_name || ''} 👋`}
-        actions={<SeasonPicker seasons={seasons} value={season} onChange={setSeason} />} />
+      <section className="club-hero" aria-label="واجهة نادي AVENGERS">
+        <div className="club-hero-bg" aria-hidden="true" />
+        <div className="club-hero-top">
+          <span className="club-hero-kicker">EA SPORTS FC 27 · PRO CLUBS</span>
+          {myRank > 0 && <span className="badge badge-gold">ترتيبك #{myRank}</span>}
+        </div>
+        <div className="club-hero-body">
+          <Logo size={96} className="club-hero-logo" />
+          <div className="grow">
+            <h1 className="club-hero-name">AVENGERS</h1>
+            <p className="club-hero-tag">نادي الأبطال… هنا تُصنع الانتصارات 🏆</p>
+            <p className="club-hero-sub">أهلاً {player?.name || profile?.display_name || ''} 👋</p>
+          </div>
+        </div>
+        <div className="club-hero-actions">
+          <Link href="/players" className="btn btn-gold">عرض الفريق</Link>
+          <Link href="/matches" className="btn btn-outline">استعراض المباريات</Link>
+        </div>
+        <div className="club-hero-meta">
+          <FormGuide results={last5.map(resultOf).reverse()} />
+          <div className="club-hero-ring"><Ring value={pct(w, played)} label="نسبة الفوز" /></div>
+        </div>
+      </section>
 
       {isAdmin && d.pending > 0 && (
         <Link href="/admin" className="alert alert-gold"><span>📥 لديك {d.pending} طلب انضمام بانتظار المراجعة</span><b>مراجعة ←</b></Link>
       )}
 
-      <section className="card hero">
-        <img src="/brand/logo.svg" alt="" className="hero-logo" />
-        <div className="row gap-4 wrap">
-          <Logo size={72} />
-          <div className="grow">
-            <h2 style={{ fontSize: 22, letterSpacing: 4 }}>AVENGERS</h2>
-            <p className="muted small" style={{ lineHeight: 1.5 }}><span className="nowrap">EA SPORTS FC 27</span><br /><span className="nowrap">Pro Clubs</span></p>
-            <div className="row gap-3 mt-2 wrap"><FormGuide results={last5.map(resultOf).reverse()} />
-              {myRank > 0 && <span className="badge badge-gold">ترتيبك #{myRank}</span>}</div>
+      {d.upcoming[0] && (
+        <Link href={`/match?id=${d.upcoming[0].id}`} className="spotlight">
+          <div className="row between gap-2 wrap">
+            <span className="spotlight-label">{d.upcoming[0].status === 'live' ? '🔴 مباشر الآن' : 'المباراة القادمة'}</span>
+            <Badge tone={d.upcoming[0].status === 'live' ? 'red' : 'blue'}>{MATCH_STATUS[d.upcoming[0].status]}</Badge>
           </div>
-          <Ring value={pct(w, played)} label="نسبة الفوز" />
-        </div>
-      </section>
+          <div className="spotlight-vs">
+            <div className="spotlight-team"><Logo size={64} /><span>AVENGERS</span></div>
+            <span className="spotlight-x">VS</span>
+            <div className="spotlight-team"><span className="spotlight-shield">{d.upcoming[0].opponent.trim().charAt(0).toUpperCase()}</span><span>{d.upcoming[0].opponent}</span></div>
+          </div>
+          <div className="spotlight-when"><span>🗓️ {fmtDateTime(d.upcoming[0].scheduled_at)}</span><span>·</span><span>{MATCH_TYPES[d.upcoming[0].match_type] || d.upcoming[0].match_type}</span></div>
+        </Link>
+      )}
+
+      <PageHeader title="إحصائيات الموسم" subtitle="أرقام النادي في المباريات المعتمدة"
+        actions={<SeasonPicker seasons={seasons} value={season} onChange={setSeason} />} />
 
       <div className="grid g4">
         <Stat label="المباريات" value={played} />
@@ -100,7 +126,7 @@ export default function Dashboard() {
         <LineChart data={d.done.map(m => ({ label: `ضد ${m.opponent} · ${fmtDateTime(m.scheduled_at)}`, value: (m.our_score || 0) - (m.their_score || 0) }))} />
       </Card>
 
-      <div className="grid g3">
+      <div className="grid g3 stack-sm">
         <Card title="أفضل الهدافين">
           {scorers.length ? <Bars rows={scorers.map(x => ({ label: x.name, value: x.goals }))} /> : <Empty title="لا أهداف مسجلة بعد" />}
         </Card>
