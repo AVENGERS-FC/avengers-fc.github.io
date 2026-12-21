@@ -110,14 +110,15 @@ function classify(gl: Glyph, templates: Tmpl[] = TEMPLATES) {
   return best;
 }
 
-function cellBox(f: Frame, x: readonly [number, number], row: number) {
-  const yc = (PANEL.y0 + PANEL.dy * row) * f.height, half = 0.47 * PANEL.dy * f.height;
+type Geo = { y0: number; dy: number };
+function cellBox(f: Frame, x: readonly [number, number], row: number, geo: Geo = PANEL) {
+  const yc = (geo.y0 + geo.dy * row) * f.height, half = 0.47 * geo.dy * f.height;
   return [Math.floor(x[0] * f.width), Math.floor(x[1] * f.width), Math.floor(yc - half), Math.floor(yc + half)] as const;
 }
 
 /** الأرقام الكبيرة في الخلية (يتجاهل النقاط والشوائب) */
-export function cellGlyphs(f: Frame, x: readonly [number, number], row: number) {
-  const [x0, x1, y0, y1] = cellBox(f, x, row);
+export function cellGlyphs(f: Frame, x: readonly [number, number], row: number, geo?: Geo) {
+  const [x0, x1, y0, y1] = cellBox(f, x, row, geo);
   const c = cellUp(f, x0, x1, y0, y1);
   const gs = glyphs(c);
   if (!gs.length) return null;
@@ -127,8 +128,8 @@ export function cellGlyphs(f: Frame, x: readonly [number, number], row: number) 
 }
 
 /** يقرأ رقم خلية: نص الأرقام أو null لو الخلية فاضية/غير واضحة */
-export function readCell(f: Frame, x: readonly [number, number], row: number, templates?: Tmpl[]): string | null {
-  const gs = cellGlyphs(f, x, row);
+export function readCell(f: Frame, x: readonly [number, number], row: number, templates?: Tmpl[], geo?: Geo): string | null {
+  const gs = cellGlyphs(f, x, row, geo);
   if (!gs || !gs.length) return null;
   return gs.map(g => classify(g, templates)).join('') || null;
 }
@@ -240,4 +241,64 @@ export function summarizePanels(samples: PanelRead[]) {
 /** للتدريب: الأرقام الكبيرة في خلية كخصائص */
 export function glyphFeatures(f: Frame, x: readonly [number, number], row: number) {
   return (cellGlyphs(f, x, row) || []).map(g => ({ v: Array.from(g.feat), ar: g.ar }));
+}
+
+// ======================= تبويب "حراسة المرمى" للحارس =======================
+/**
+ * قبل التمرير، الصفوف بالترتيب: 0 تسديدات متلقاة · 1 على المرمى · 2 تصديات · 3 أهداف متلقاة · 4 نجاح التصدي%
+ * 5 تصديات باللكم · 6 من الاندفاع · 7 تصديات ركلات الجزاء · 8 أهداف من ركلات جزاء · 9 تصديات الترجيح · 10 أهداف الترجيح
+ * 11 تشتيت بالقبضة · 12 استقبال العرضيات. عمود واحد (الحارس فقط).
+ */
+export const GK = { y0: 0.307, dy: 0.0349, x: [0.652, 0.69] as const, rows: 13 };
+export type GkRead = { t: number; hl: number; hlMargin: number; v: (string | null)[]; other: number };
+
+export function readGk(f: Frame, t = 0): GkRead {
+  const h = highlightRow(f);
+  const v = Array.from({ length: GK.rows }, (_, r) => readCell(f, GK.x, r, undefined, GK));
+  // في تبويب الملخص عمود اللاعب الثاني فيه أرقام؛ في حراسة المرمى فاضي
+  let other = 0;
+  for (let r = 0; r < 8; r++) if (readCell(f, PANEL.player, r, undefined, GK)) other++;
+  return { t, hl: h.row, hlMargin: h.margin, v, other };
+}
+
+const gkValid = (p: GkRead) => {
+  if (p.other > 0 || p.hlMargin < 12 || p.v.some(x => x == null || !/^\d+$/.test(x))) return false;
+  const [faced, onT, saves, conceded] = p.v.map(Number);
+  // على المرمى = تصديات + أهداف متلقاة، والمتلقاة ≥ على المرمى ≥ التصديات — يرفض التبويبات الثانية والقائمة المتحركة
+  return faced >= onT && onT >= saves && onT === saves + conceded;
+};
+
+/** يقبل إطار الحارس لما يكون ثابت (نفس القراءة مرتين متتاليتين) وصحيح حسابياً */
+export class GkTracker {
+  samples: GkRead[] = [];
+  private prev: string | null = null;
+  feed(p: GkRead) {
+    const sig = p.hl + ':' + p.v.join(',');
+    const stable = sig === this.prev;
+    this.prev = sig;
+    if (!stable || !gkValid(p)) return false;
+    this.samples.push(p);
+    return true;
+  }
+}
+
+export type GkResult = { row: number; saves: number; penalty_saves: number; conceded: number; shots_on_target: number; frames: number };
+
+/**
+ * أحياناً اللعبة تعرض أصفاراً لحظة فتح التبويب قبل ما تظهر الأرقام: نختار القراءة اللي أهدافها المتلقاة = أهداف الخصم في النتيجة،
+ * وإذا النتيجة غير معروفة نفضّل القراءة غير الصفرية الأطول ثباتاً.
+ */
+export function summarizeGk(samples: GkRead[], theirScore?: number | null, gkRows?: Set<number>): GkResult | null {
+  const groups = new Map<string, GkRead[]>();
+  for (const s of samples) {
+    if (gkRows && !gkRows.has(s.hl)) continue; // فقط صف الحارس (مركزه GK في الجدول) const k = s.hl + ':' + s.v.join(','); groups.set(k, [...(groups.get(k) || []), s]); }
+  let cands = [...groups.values()];
+  if (theirScore != null) cands = cands.filter(g => Number(g[0].v[3]) === theirScore);
+  const nonZero = cands.filter(g => g[0].v.some(x => x !== '0'));
+  if (nonZero.length) cands = nonZero;
+  cands.sort((a, b) => b.length - a.length);
+  const g = cands[0];
+  if (!g) return null;
+  const v = g[0].v.map(Number);
+  return { row: g[0].hl, saves: v[2], penalty_saves: v[7], conceded: v[3], shots_on_target: v[1], frames: g.length };
 }

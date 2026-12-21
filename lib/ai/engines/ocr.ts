@@ -2,7 +2,7 @@ import type { AnalysisEngine } from '../engine';
 import { FIELD_LABEL, parsePlayerLines, parseTeamStats, suggestTop3 } from '../parse';
 import { FC27_TABLE_BOX, parseFc27Table, voteFc27, type Fc27Row } from '../fc27';
 import { mergePanel } from '../fc27merge';
-import { TABLE_ROWS } from '../fc27panel';
+import { TABLE_ROWS, summarizeGk } from '../fc27panel';
 import { parseScoreBanner, voteScore, type ScoreRead } from '../fc27score';
 import type { AnalysisDraft } from '../engine';
 
@@ -40,6 +40,25 @@ function withScore(d: AnalysisDraft, reads: (ScoreRead | null)[]): AnalysisDraft
     unavailable: d.unavailable.filter(u => !u.startsWith('النتيجة') && !u.startsWith('أهداف الخصم')),
     summary: `النتيجة: AVENGERS ${v.score.ours} - ${v.score.theirs} ${v.score.opponent} (${v.agree} قراءات متطابقة). ` + (d.summary || ''),
   };
+}
+
+/** تصديات الحارس وتصدي ركلات الجزاء من تبويب "حراسة المرمى" */
+function withGk(d: AnalysisDraft, gk: GkRead[] | undefined, rowPlayer: Map<number, Fc27Row>): AnalysisDraft {
+  const review = [...(d.review || [])];
+  const gkIds = new Set(d.players.filter(p => p.position === 'GK').map(p => p.player_id));
+  const gkRows = new Set([...rowPlayer].filter(([, r]) => r.position === 'GK' || gkIds.has(r.player_id)).map(([row]) => row));
+  const g = gk?.length && gkRows.size ? summarizeGk(gk, d.their_score, gkRows) : null;
+  const unavailable = d.unavailable.filter(u => !u.startsWith('تصديات الحارس'));
+  if (!g) {
+    review.push('ما لقيت تبويب "حراسة المرمى" للحارس في المقطع (قبل تمرير القائمة) — التصديات ما انحسبت');
+    return { ...d, review, unavailable };
+  }
+  const who = rowPlayer.get(g.row)!;
+  if (d.their_score != null && g.conceded !== d.their_score) review.push(`الحارس استقبل ${g.conceded} حسب تبويبه، والنتيجة تقول ${d.their_score}`);
+  const players = d.players.map(p => (p.player_id === who.player_id ? { ...p, saves: g.saves, penalty_saves: g.penalty_saves } : p));
+  if (!players.some(p => p.player_id === who.player_id)) review.push(`${who.name_read}: انقرأ تبويب الحارس بس ما لقيته في الجدول`);
+  return { ...d, players, review, unavailable,
+    summary: (d.summary || '') + ` الحارس ${who.name_read}: ${g.saves} تصديات و${g.penalty_saves} تصدي ركلة جزاء.` };
 }
 
 /**
@@ -104,7 +123,7 @@ export const ocrEngine: AnalysisEngine = {
     if (tableFrames.some(f => f.length >= 3)) {
       const voted = voteFc27(tableFrames);
       const missing = input.players.length - voted.length;
-      if (input.panel?.players.length) return withScore(mergePanel(voted, input.panel, rowPlayer, input.players.length, tableFrames.length, tableText), scoreReads);
+      if (input.panel?.players.length) return withGk(withScore(mergePanel(voted, input.panel, rowPlayer, input.players.length, tableFrames.length, tableText), scoreReads), input.gk, rowPlayer);
       return withScore({
         our_score: null, their_score: null,
         team: { possession: null, shots: null, shots_on_target: null, team_passes: null, team_tackles: null, opp_shots: null },

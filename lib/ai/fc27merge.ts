@@ -48,7 +48,7 @@ export function mergePanel(voted: Voted[], panel: { players: PanelPlayer[]; team
     team: { possession: null, shots: panel.team.shots, shots_on_target: panel.team.shots_on_target, team_passes: panel.team.team_passes, team_tackles: panel.team.team_tackles, opp_shots: null },
     goals: [], players, top3: [],
     summary: `قرأت جدول "أداء اللاعبين" (${tableFrames} إطار) ولوحة كل لاعب (${panel.summaryFrames} إطار ثابت): ${byPlayer.size} من ${voted.length} لاعب مكتملين بالأهداف والصناعة والتسديد والتمرير والتدخلات والتقييم${missing > 0 ? `، و${missing} من قائمة النادي ما لعبوا` : ''}. التمريرات = الصحيحة (العدد × دقة التمرير)، والتدخلات = الناجحة (العدد × نسبة النجاح).`,
-    unavailable: ['أهداف الخصم (اكتبها تحت لو ما ظهرت)', 'تصديات الحارس وركلات الجزاء (يدوي)'],
+    unavailable: ['أهداف الخصم (اكتبها تحت لو ما ظهرت)', 'تصديات الحارس وركلات الجزاء'],
     review,
     raw_text: rawText.slice(0, 6000),
   };

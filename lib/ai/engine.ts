@@ -8,7 +8,7 @@
  * والقيم غير المقروءة تبقى null وتظهر "غير متاح". راجع docs/AI_ANALYSIS.md.
  */
 import type { PlayerField, TeamStats } from './parse';
-import type { PanelPlayer, PanelTeam } from './fc27panel';
+import type { GkRead, PanelPlayer, PanelTeam } from './fc27panel';
 
 export type AnalysisOptions = {
   /** ترتيب أعمدة الأرقام بعد اسم اللاعب كما تظهر في الشاشة */
@@ -30,6 +30,8 @@ export type AnalysisInput = {
   rowBands?: { row: number; blob: Blob }[];
   /** قصاصات شريط النتيجة أعلى اليمين (من المقطع) */
   scoreCrops?: Blob[];
+  /** قراءات تبويب "حراسة المرمى" */
+  gk?: GkRead[];
 };
 
 export type PlayerDraft = {
@@ -40,6 +42,7 @@ export type PlayerDraft = {
   passes_completed?: number | null;   // null = غير متاح
   tackles_won?: number | null;        // null = غير متاح
   saves?: number | null;
+  penalty_saves?: number | null;
   /** المركز في المباراة (من جدول اللعبة) */
   position?: string | null;
   is_starter?: boolean;

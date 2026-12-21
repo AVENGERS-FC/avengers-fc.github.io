@@ -9,7 +9,7 @@ import type { Match } from './MatchCard';
 /** نموذج إضافة/تعديل مباراة (للإدارة) */
 export function MatchForm({ match, onSaved }: { match?: Match | null; onSaved: (id: string) => void }) {
   const [f, setF] = useState({
-    opponent: match?.opponent || '', scheduled_at: toLocalInput(match?.scheduled_at) || '', match_type: match?.match_type || 'league',
+    opponent: match?.opponent || '', scheduled_at: toLocalInput(match?.scheduled_at) || '', match_type: match?.match_type || 'cup',
     status: match?.status || 'upcoming', our_score: match?.our_score ?? '', their_score: match?.their_score ?? '',
     youtube_url: match?.youtube_url || '', report: match?.report || '', season_id: match?.season_id || '',
     tournament_id: '', stage: '',
@@ -63,7 +63,7 @@ export function MatchForm({ match, onSaved }: { match?: Match | null; onSaved: (
       <div className="grid g2">
         <Field label="التاريخ والوقت"><Input type="datetime-local" value={f.scheduled_at} onChange={set('scheduled_at')} required /></Field>
         <Field label="نوع المباراة">
-          <Select value={f.match_type} onChange={set('match_type')}>{Object.entries(MATCH_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
+          <Select value={f.match_type} onChange={set('match_type')}>{Object.entries(MATCH_TYPES).filter(([k]) => k === 'cup' || k === f.match_type).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
         </Field>
       </div>
       {locked ? <p className="alert alert-gold">النتيجة والحالة مقفلة لأن المباراة معتمدة. أعد فتحها من صفحة المباراة لتعديلها.</p> : (

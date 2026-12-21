@@ -4,7 +4,7 @@ import { supabase, errMsg } from '@/lib/supabase';
 import { ENGINES, getEngine, type AnalysisDraft, type AnalysisOptions } from '@/lib/ai/engine';
 import { FIELD_LABEL, type PlayerField } from '@/lib/ai/parse';
 import { FC27_TABLE_BOX } from '@/lib/ai/fc27';
-import { PanelTracker, readPanel, summarizePanels } from '@/lib/ai/fc27panel';
+import { GkTracker, PanelTracker, readGk, readPanel, summarizePanels, type GkRead } from '@/lib/ai/fc27panel';
 import { SCORE_BOX } from '@/lib/ai/fc27score';
 import { fmtDateTime } from '@/lib/format';
 import { Badge, Button, Field, Notice, Select, useToast } from './ui';
@@ -35,7 +35,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
   const [progress, setProgress] = useState<{ p: number; label: string } | null>(null);
   const [draft, setDraft] = useState<AnalysisDraft | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const panelRef = useRef<{ panel: ReturnType<typeof summarizePanels> | undefined; bands: { row: number; blob: Blob }[]; scoreCrops: Blob[] } | null>(null);
+  const panelRef = useRef<{ panel: ReturnType<typeof summarizePanels> | undefined; bands: { row: number; blob: Blob }[]; scoreCrops: Blob[]; gk: GkRead[] } | null>(null);
   const [pendingScan, setPendingScan] = useState(false);
   const [score, setScore] = useState<{ ours: string; theirs: string }>({ ours: match.our_score != null ? String(match.our_score) : '', theirs: match.their_score != null ? String(match.their_score) : '' });
   const withScore = (d: AnalysisDraft): AnalysisDraft => ({ ...d,
@@ -114,7 +114,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
       const k = Math.min(1, 720 / (v.videoHeight || 720));
       const pc = document.createElement('canvas'); pc.width = Math.round(v.videoWidth * k); pc.height = Math.round(v.videoHeight * k);
       const pctx = pc.getContext('2d', { willReadFrequently: true })!;
-      const tracker = new PanelTracker(); const bands = new Map<number, Blob>();
+      const tracker = new PanelTracker(); const gkTracker = new GkTracker(); const bands = new Map<number, Blob>();
       // شريط النتيجة أعلى اليمين: نقص منطقته كل 0.3 ثانية لما يكون فيها نص أبيض
       const scoreCrops: Blob[] = []; let lastScoreT = -99;
       const cropScore = () => new Promise<Blob | null>(res => { const c = document.createElement('canvas'); const S = SCORE_BOX; c.width = Math.round(v.videoWidth * S.w); c.height = Math.round(v.videoHeight * S.h); c.getContext('2d')!.drawImage(v, v.videoWidth * S.x, v.videoHeight * S.y, c.width, c.height, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/png'); });
@@ -138,11 +138,13 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
         if (scoreCrops.length < 24 && t - lastScoreT >= 0.3 && ink > 0.01 && ink < 0.4) { const b = await cropScore(); if (b) { scoreCrops.push(b); lastScoreT = t; } }
         const pr = readPanel({ width: pc.width, height: pc.height, data: pdata }, t);
         if (tracker.feed(pr) && !bands.has(pr.hl)) { const b = await grab(); if (b) bands.set(pr.hl, b); }
+        const gr = readGk({ width: pc.width, height: pc.height, data: pdata }, t);
+        if (gkTracker.feed(gr) && !bands.has(gr.hl)) { const b = await grab(); if (b) bands.set(gr.hl, b); }
         setProgress({ p: t / dur, label: `مسح المقطع… ${bands.size} لاعب انقرأت لوحته` });
       }
       setProgress(null);
       if (!kept.length) { toast('ما لقيت شاشات إحصائيات ثابتة في المقطع — وقّف المقطع على شاشة الإحصائيات ثانيتين أو أكثر', 'red'); return; }
-      panelRef.current = { panel: tracker.samples.length ? summarizePanels(tracker.samples) : undefined, bands: [...bands].map(([row, blob]) => ({ row, blob })), scoreCrops };
+      panelRef.current = { panel: tracker.samples.length ? summarizePanels(tracker.samples) : undefined, bands: [...bands].map(([row, blob]) => ({ row, blob })), scoreCrops, gk: gkTracker.samples };
       setImages(kept);
       await analyze(kept);
     } catch (e) { setProgress(null); toast(errMsg(e), 'red'); }
@@ -162,7 +164,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
       jobId = ins.data.id;
       const d = await engine.analyze(
         { matchId: match.id, images: list.map(i => i.blob), players: players.map(p => ({ id: p.id, name: p.name, fc_id: p.fc_id })), options: opts,
-          panel: panelRef.current?.panel, rowBands: panelRef.current?.bands, scoreCrops: panelRef.current?.scoreCrops },
+          panel: panelRef.current?.panel, rowBands: panelRef.current?.bands, scoreCrops: panelRef.current?.scoreCrops, gk: panelRef.current?.gk },
         (p, label) => setProgress({ p, label }));
       await supabase.from('analysis_jobs').update({ status: 'done', result: d }).eq('id', jobId);
       setDraft(d);
@@ -283,10 +285,10 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
           </div>
           {draft.players.length > 0 ? (
             <div className="table-wrap"><table className="table">
-              <thead><tr><th>اللاعب</th><th className="num">المركز</th><th className="num">تقييم</th><th className="num">أهداف</th><th className="num">صناعة</th><th className="num">تصديات</th><th className="num">تسديد</th><th className="num">تمرير</th><th className="num">افتكاك</th><th className="num">الثقة</th></tr></thead>
+              <thead><tr><th>اللاعب</th><th className="num">المركز</th><th className="num">تقييم</th><th className="num">أهداف</th><th className="num">صناعة</th><th className="num">تصديات</th><th className="num">جزاء</th><th className="num">تسديد</th><th className="num">تمرير</th><th className="num">افتكاك</th><th className="num">الثقة</th></tr></thead>
               <tbody>{draft.players.map(p => (
                 <tr key={p.player_id} title={p.matched_text}>
-                  <td><b>{name(p.player_id)}</b></td><td className="num">{p.position || '—'}</td><td className="num">{val(p.rating)}</td><td className="num">{val(p.goals)}</td><td className="num">{val(p.assists)}</td><td className="num">{val(p.saves)}</td>
+                  <td><b>{name(p.player_id)}</b></td><td className="num">{p.position || '—'}</td><td className="num">{val(p.rating)}</td><td className="num">{val(p.goals)}</td><td className="num">{val(p.assists)}</td><td className="num">{val(p.saves)}</td><td className="num">{val(p.penalty_saves)}</td>
                   <td className="num">{val(p.shots)}</td><td className="num">{val(p.passes_completed)}</td><td className="num">{val(p.tackles_won)}</td>
                   <td className="num"><Badge tone={p.confidence >= 0.8 ? 'green' : p.confidence >= 0.5 ? 'gold' : 'red'}>{Math.round(p.confidence * 100)}%</Badge></td>
                 </tr>))}</tbody></table></div>
