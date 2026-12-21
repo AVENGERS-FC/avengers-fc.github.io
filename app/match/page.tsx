@@ -78,7 +78,10 @@ function MatchPage() {
     }
     await saveMatchStats(m.id, [...base.values()], players);
     const t = d.team || ({} as any);
-    const upd = await supabase.from('matches').update({ our_score: ours, their_score: theirs, status: 'completed',
+    // التأهل تلقائياً في مباريات البطولات والكؤوس: فوز = تأهل، خسارة = خروج، تعادل = يبقى مثل ما حددته الإدارة
+    const knockout = m.match_type === 'tournament' || m.match_type === 'cup';
+    const qualified = knockout && ours !== theirs ? ours > theirs : !!m.qualified;
+    const upd = await supabase.from('matches').update({ our_score: ours, their_score: theirs, status: 'completed', qualified,
       possession: t.possession ?? m.possession, shots: t.shots ?? m.shots, shots_on_target: t.shots_on_target ?? m.shots_on_target,
       team_passes: t.team_passes ?? m.team_passes, team_tackles: t.team_tackles ?? m.team_tackles, opp_shots: t.opp_shots ?? m.opp_shots, team_stats_source: 'ai' }).eq('id', m.id);
     if (upd.error) throw upd.error;
