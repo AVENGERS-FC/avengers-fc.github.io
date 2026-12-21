@@ -151,7 +151,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button type="button" className="icon-btn drawer-close" onClick={() => setDrawer(false)} aria-label="إغلاق القائمة">✕</button>
             <div className="brand"><Logo size={44} /><div><b>AVENGERS</b><small>FC 27 PRO CLUBS</small></div></div>
             <NavList items={items} active={active} />
-            <Link href="/profile" className={cx('nav-link', active('/profile') && 'nav-active')}><Icon name="user" size={20} /><span>حسابي</span></Link>
+            <Link href="/profile" className={cx('nav-link', active('/profile') && 'nav-active')}><Icon name="user" size={20} /><span>ملفي الشخصي</span></Link>
             <Link href="/notifications" className={cx('nav-link', active('/notifications') && 'nav-active')}><Icon name="bell" size={20} /><span>الإشعارات{unread ? ` (${unread})` : ''}</span></Link>
           </div>
         </div>

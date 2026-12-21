@@ -9,7 +9,8 @@ import { PushToggle } from '@/components/PushToggle';
 export default function ProfilePage() {
   const { session, profile, player, refresh, signOut } = useAuth();
   const { busy, run } = useAction();
-  const [name, setName] = useState(profile?.display_name || '');
+  const [name, setName] = useState(player?.name || profile?.display_name || '');
+  const [fcId, setFcId] = useState(player?.fc_id || '');
   const [bio, setBio] = useState(player?.bio || '');
   const [sec, setSec] = useState(player?.secondary_position || '');
   const [pw, setPw] = useState('');
@@ -28,7 +29,7 @@ export default function ProfilePage() {
 
   return (
     <div className="stack" style={{ maxWidth: 720 }}>
-      <PageHeader title="حسابي" />
+      <PageHeader title="ملفي الشخصي" subtitle="عدّل اسمك وآيدي السوني وصورتك في أي وقت" />
       <Card>
         <div className="row gap-4 wrap">
           <Avatar src={player?.avatar_url} name={player?.name || profile?.display_name} size={84} />
@@ -51,16 +52,21 @@ export default function ProfilePage() {
         <form className="form" onSubmit={async e => {
           e.preventDefault();
           await run('save', async () => {
-            const a = await supabase.from('users').update({ display_name: name.trim() }).eq('id', session!.user.id); if (a.error) throw a.error;
+            if (player) {
+              // الاسم في الموقع + آيدي السوني (يتحدثون في ملف اللاعب والحساب مع بعض)
+              const i = await supabase.rpc('update_my_identity', { p_name: name.trim(), p_fc_id: fcId.trim() }); if (i.error) throw i.error;
+            } else { const a = await supabase.from('users').update({ display_name: name.trim() }).eq('id', session!.user.id); if (a.error) throw a.error; }
             if (player) { const b = await supabase.rpc('update_my_player', { p_avatar_url: player.avatar_url, p_bio: bio || null, p_secondary_position: sec || null }); if (b.error) throw b.error; }
             await refresh();
           }, 'تم الحفظ');
         }}>
-          <Field label="الاسم المعروض"><Input value={name} onChange={e => setName(e.target.value)} required /></Field>
+          <Field label="اسمك في الموقع"><Input value={name} onChange={e => setName(e.target.value)} minLength={2} maxLength={40} required /></Field>
           {player && <>
+            <Field label="آيدي السوني (اسمك في اللعبة)" hint="اكتبه بالحرف نفس ما يطلع في اللعبة — الذكاء الاصطناعي يتعرف عليك منه في إحصائيات المباريات">
+              <Input dir="ltr" value={fcId} onChange={e => setFcId(e.target.value.replace(/\s/g, ''))} minLength={2} maxLength={32} pattern="[A-Za-z0-9_.\-]+" autoCapitalize="off" autoCorrect="off" spellCheck={false} required /></Field>
             <Field label="المركز الثانوي"><Select value={sec} onChange={e => setSec(e.target.value)}><option value="">—</option>{POSITIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
             <Field label="نبذة عني"><Textarea value={bio} onChange={e => setBio(e.target.value)} /></Field>
-            <p className="muted small">الاسم في النادي ومعرف FC والمركز الأساسي تعدّلها الإدارة فقط.</p>
+            <p className="muted small">المركز الأساسي تعدّله الإدارة. نقاطك وإحصائياتك ما تتأثر لو غيّرت اسمك أو آيديك.</p>
           </>}
           <Button loading={busy === 'save'} type="submit">حفظ</Button>
         </form>

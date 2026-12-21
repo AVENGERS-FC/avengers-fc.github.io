@@ -107,6 +107,15 @@ select 'my notifs=' || count(*) from notifications;
 select 'audit visible=' || count(*) from audit_logs;
 select pg_temp.expect_fail($$update players set name='x' where fc_id='ST9'$$||'; select 1/(select count(*) from players where name=''x'')','edit other player');
 select update_my_player(null,'حارس النادي','CB');
+-- اللاعب يغيّر اسمه وآيديه بنفسه، وما يقدر ياخذ آيدي لاعب ثاني ولا يعدّل غيره
+select update_my_identity('Sir Malk','SirMalk_PS');
+do $$ begin
+  if (select fc_id from players where id = my_player_id()) <> 'SirMalk_PS' or (select name from players where id = my_player_id()) <> 'Sir Malk' then raise exception 'identity not updated'; end if;
+  if (select count(*) from players where fc_id = 'ST9') <> 1 then raise exception 'other player changed'; end if;
+end $$;
+select pg_temp.expect_fail($$select update_my_identity('x2','st9')$$,'taking another player fc id');
+select pg_temp.expect_fail($$select update_my_identity('Sir Malk','bad id with spaces')$$,'invalid fc id');
+select update_my_identity('Sir Malk','SirMalk');
 insert into attendance(match_id,player_id,status) select id, my_player_id(),'confirmed' from matches;
 select pg_temp.expect_fail($$insert into attendance(match_id,player_id,status) select m.id,p.id,'confirmed' from matches m, players p where p.fc_id='ST9'$$,'attendance for other');
 select pg_temp.expect_fail($$delete from points_transactions$$,'delete points');
