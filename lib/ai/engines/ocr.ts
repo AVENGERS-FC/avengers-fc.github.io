@@ -1,11 +1,12 @@
 import type { AnalysisEngine } from '../engine';
 import { FIELD_LABEL, parsePlayerLines, parseTeamStats, suggestTop3 } from '../parse';
 import { FC27_TABLE_BOX, parseFc27Table, voteFc27, type Fc27Row } from '../fc27';
+import { mergePanel } from '../fc27merge';
+import { TABLE_ROWS } from '../fc27panel';
 
 /** يقص جدول "أداء اللاعبين" من الإطار ويكبّره ويعكس ألوانه (نص داكن على خلفية فاتحة) لقراءة أدق */
-async function cropFc27Table(blob: Blob): Promise<Blob> {
+async function cropFc27Table(blob: Blob, B: { x: number; y: number; w: number; h: number } = FC27_TABLE_BOX): Promise<Blob> {
   const bmp = await createImageBitmap(blob);
-  const B = FC27_TABLE_BOX;
   const sx = bmp.width * B.x, sy = bmp.height * B.y, sw = bmp.width * B.w, sh = bmp.height * B.h;
   const s = Math.max(1, 1100 / sw);
   const c = document.createElement('canvas'); c.width = Math.round(sw * s); c.height = Math.round(sh * s);
@@ -40,6 +41,7 @@ export const ocrEngine: AnalysisEngine = {
     let text = '';
     const tableFrames: Fc27Row[][] = [];
     let tableText = '';
+    const rowPlayer = new Map<number, Fc27Row>();
     try {
       // 1) جدول "أداء اللاعبين" في FC 27: يُقرأ من كل إطار ثم تصويت الأغلبية
       await worker.setParameters({ tessedit_pageseg_mode: '6' as any });
@@ -48,6 +50,13 @@ export const ocrEngine: AnalysisEngine = {
         const { data } = await worker.recognize(await cropFc27Table(input.images[i]));
         tableText += data.text + '\n';
         tableFrames.push(parseFc27Table(data.text, input.players));
+      }
+      // 1ب) من هو اللاعب في كل صف مضاء قرأنا لوحته؟ نقرأ اسم الصف نفسه
+      for (const b of input.rowBands || []) {
+        const yc = TABLE_ROWS.y0 + TABLE_ROWS.dy * b.row;
+        const { data } = await worker.recognize(await cropFc27Table(b.blob, { x: FC27_TABLE_BOX.x, y: yc - TABLE_ROWS.dy / 2, w: FC27_TABLE_BOX.w, h: TABLE_ROWS.dy }));
+        const r = parseFc27Table(data.text, input.players)[0];
+        if (r) rowPlayer.set(b.row, r);
       }
       // 2) إذا ما كانت الشاشة جدول FC 27: قراءة الصورة كاملة بالأعمدة اللي حددتها الإدارة
       if (!tableFrames.some(f => f.length >= 3)) {
@@ -65,6 +74,7 @@ export const ocrEngine: AnalysisEngine = {
     if (tableFrames.some(f => f.length >= 3)) {
       const voted = voteFc27(tableFrames);
       const missing = input.players.length - voted.length;
+      if (input.panel?.players.length) return mergePanel(voted, input.panel, rowPlayer, input.players.length, tableFrames.length, tableText);
       return {
         our_score: null, their_score: null,
         team: { possession: null, shots: null, shots_on_target: null, team_passes: null, team_tackles: null, opp_shots: null },

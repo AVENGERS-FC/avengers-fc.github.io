@@ -8,6 +8,7 @@
  * والقيم غير المقروءة تبقى null وتظهر "غير متاح". راجع docs/AI_ANALYSIS.md.
  */
 import type { PlayerField, TeamStats } from './parse';
+import type { PanelPlayer, PanelTeam } from './fc27panel';
 
 export type AnalysisOptions = {
   /** ترتيب أعمدة الأرقام بعد اسم اللاعب كما تظهر في الشاشة */
@@ -23,6 +24,10 @@ export type AnalysisInput = {
   images: Blob[];
   players: { id: string; name: string; fc_id: string }[];
   options: AnalysisOptions;
+  /** قراءة لوحة "الملخص" لكل لاعب من مقطع FC 27 (تُحسب على الجهاز أثناء مسح المقطع) */
+  panel?: { players: PanelPlayer[]; team: PanelTeam; summaryFrames: number };
+  /** صورة صف اللاعب المضاء في الجدول لكل صف قُرئت لوحته — لمعرفة من هو اللاعب */
+  rowBands?: { row: number; blob: Blob }[];
 };
 
 export type PlayerDraft = {
@@ -52,6 +57,8 @@ export type AnalysisDraft = {
   summary: string | null;
   /** الحقول التي تعذّر استخراجها وتحتاج إدخالاً يدوياً */
   unavailable: string[];
+  /** أشياء تحتاج مراجعة قبل الاعتماد (تعارض قراءات أو لاعب بدون لوحة). إذا فيها شيء ما يتم الاعتماد التلقائي */
+  review?: string[];
   raw_text?: string;
 };
 

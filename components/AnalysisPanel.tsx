@@ -4,6 +4,7 @@ import { supabase, errMsg } from '@/lib/supabase';
 import { ENGINES, getEngine, type AnalysisDraft, type AnalysisOptions } from '@/lib/ai/engine';
 import { FIELD_LABEL, type PlayerField } from '@/lib/ai/parse';
 import { FC27_TABLE_BOX } from '@/lib/ai/fc27';
+import { PanelTracker, readPanel, summarizePanels } from '@/lib/ai/fc27panel';
 import { fmtDateTime } from '@/lib/format';
 import { Badge, Button, Field, Notice, Select, useToast } from './ui';
 
@@ -33,6 +34,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
   const [progress, setProgress] = useState<{ p: number; label: string } | null>(null);
   const [draft, setDraft] = useState<AnalysisDraft | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const panelRef = useRef<{ panel: ReturnType<typeof summarizePanels>; bands: { row: number; blob: Blob }[] } | null>(null);
   const [pendingScan, setPendingScan] = useState(false);
   const [score, setScore] = useState<{ ours: string; theirs: string }>({ ours: match.our_score != null ? String(match.our_score) : '', theirs: match.their_score != null ? String(match.their_score) : '' });
   const withScore = (d: AnalysisDraft): AnalysisDraft => ({ ...d,
@@ -67,6 +69,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
 
   const addFiles = (files: FileList | null) => {
     if (!files) return;
+    panelRef.current = null;
     const list = [...files].filter(f => f.type.startsWith('image/')).map(f => ({ url: track(URL.createObjectURL(f)), blob: f as Blob, from: 'upload' as const }));
     setImages(x => [...x, ...list]);
   };
@@ -93,35 +96,45 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
     const v = videoRef.current;
     if (!v) return;
     try {
-      setDraft(null);
+      setDraft(null); panelRef.current = null;
       setProgress({ p: 0, label: 'تجهيز المقطع…' });
       if (!(v.duration > 0)) await new Promise(r => v.addEventListener('loadedmetadata', r, { once: true }));
       try { await v.play(); v.pause(); } catch { /* iOS قد يمنع التشغيل التلقائي؛ التقديم يكفي */ }
       const dur = v.duration;
-      const step = Math.max(0.4, dur / 120);
+      // 10 إطارات في الثانية: نلحق كل لاعب حتى لو المرور عليه سريع
+      const step = 0.1;
       let lastT = -99;
       const W = 48, H = 27;
       const small = document.createElement('canvas'); small.width = W; small.height = H;
       const sctx = small.getContext('2d', { willReadFrequently: true })!;
       const B = FC27_TABLE_BOX;
       const sig = () => { sctx.drawImage(v, v.videoWidth * B.x, v.videoHeight * B.y, v.videoWidth * B.w, v.videoHeight * B.h, 0, 0, W, H); const d = sctx.getImageData(0, 0, W, H).data; const g = new Uint8Array(W * H); for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3; return g; };
+      // لوحة "الملخص" تُقرأ من إطار مصغّر (ارتفاع 720 كحد أقصى) بقوالب أرقام خط اللعبة
+      const k = Math.min(1, 720 / (v.videoHeight || 720));
+      const pc = document.createElement('canvas'); pc.width = Math.round(v.videoWidth * k); pc.height = Math.round(v.videoHeight * k);
+      const pctx = pc.getContext('2d', { willReadFrequently: true })!;
+      const tracker = new PanelTracker(); const bands = new Map<number, Blob>();
       const seek = (t: number) => new Promise<void>(res => { const done = () => res(); v.addEventListener('seeked', done, { once: true }); v.currentTime = t; setTimeout(done, 1500); });
       const grab = () => new Promise<Blob | null>(res => { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d')!.drawImage(v, 0, 0); c.toBlob(b => res(b), 'image/png'); });
-      let prev: Uint8Array | null = null; const keptSigs: Uint8Array[] = []; const kept: Img[] = [];
-      for (let t = 0; t < dur && kept.length < 10; t += step) {
+      let prev: Uint8Array | null = null; const kept: Img[] = [];
+      for (let t = 0; t < dur; t += step) {
         await seek(t);
         const g = sig();
-        // نأخذ إطاراً كل ثانية تقريباً لما يكون جدول اللاعبين ثابتاً (حتى لو الخلفية تتحرك)، وأكثر من إطار للتصويت
+        // جدول اللاعبين: إطار كل ثانية تقريباً لما يكون ثابتاً (للتصويت على التقييم والمركز)
         const stable = prev && sigDiff(g, prev) < 6;
-        if (stable && brightness(g) > 15 && t - lastT >= 0.9) {
+        if (kept.length < 10 && stable && brightness(g) > 15 && t - lastT >= 0.9) {
           const b = await grab();
-          if (b) { kept.push({ url: track(URL.createObjectURL(b)), blob: b, from: 'video' }); keptSigs.push(g); lastT = t; }
+          if (b) { kept.push({ url: track(URL.createObjectURL(b)), blob: b, from: 'video' }); lastT = t; }
         }
         prev = g;
-        setProgress({ p: t / dur, label: `مسح المقطع… لقيت ${kept.length} شاشة إحصائيات` });
+        pctx.drawImage(v, 0, 0, pc.width, pc.height);
+        const pr = readPanel({ width: pc.width, height: pc.height, data: pctx.getImageData(0, 0, pc.width, pc.height).data }, t);
+        if (tracker.feed(pr) && !bands.has(pr.hl)) { const b = await grab(); if (b) bands.set(pr.hl, b); }
+        setProgress({ p: t / dur, label: `مسح المقطع… ${bands.size} لاعب انقرأت لوحته` });
       }
       setProgress(null);
       if (!kept.length) { toast('ما لقيت شاشات إحصائيات ثابتة في المقطع — وقّف المقطع على شاشة الإحصائيات ثانيتين أو أكثر', 'red'); return; }
+      panelRef.current = tracker.samples.length ? { panel: summarizePanels(tracker.samples), bands: [...bands].map(([row, blob]) => ({ row, blob })) } : null;
       setImages(kept);
       await analyze(kept);
     } catch (e) { setProgress(null); toast(errMsg(e), 'red'); }
@@ -140,14 +153,18 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
       if (ins.error) throw ins.error;
       jobId = ins.data.id;
       const d = await engine.analyze(
-        { matchId: match.id, images: list.map(i => i.blob), players: players.map(p => ({ id: p.id, name: p.name, fc_id: p.fc_id })), options: opts },
+        { matchId: match.id, images: list.map(i => i.blob), players: players.map(p => ({ id: p.id, name: p.name, fc_id: p.fc_id })), options: opts,
+          panel: panelRef.current?.panel, rowBands: panelRef.current?.bands },
         (p, label) => setProgress({ p, label }));
       await supabase.from('analysis_jobs').update({ status: 'done', result: d }).eq('id', jobId);
       setDraft(d);
       const ds = withScore(d);
-      if (autoApprove && onApplyAndApprove && !match.is_approved && d.players.length && ds.our_score != null && ds.their_score != null) {
+      if (d.our_score != null && score.ours !== '' && Number(score.ours) !== d.our_score)
+        d.review = [...(d.review || []), `أهداف AVENGERS في المقطع ${d.our_score} وأنت كاتب ${score.ours}`];
+      const review = d.review || [];
+      if (autoApprove && onApplyAndApprove && !match.is_approved && d.players.length && ds.our_score != null && ds.their_score != null && !review.length) {
         await approveDraft(d);
-      } else toast(ds.our_score == null || ds.their_score == null ? 'اكتمل التحليل — اكتب النتيجة ثم اضغط اعتماد' : 'اكتمل التحليل — راجع المسودة قبل التطبيق');
+      } else toast(review.length ? `اكتمل التحليل — فيه ${review.length} نقطة تحتاج مراجعتك قبل الاعتماد` : ds.their_score == null ? 'اكتمل التحليل — اكتب أهداف الخصم ثم اضغط اعتماد' : 'اكتمل التحليل — راجع المسودة قبل التطبيق', review.length ? 'red' : undefined);
     } catch (e) {
       if (jobId) await supabase.from('analysis_jobs').update({ status: 'failed', error: errMsg(e) }).eq('id', jobId);
       toast(errMsg(e), 'red');
@@ -266,6 +283,10 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
                   <td className="num"><Badge tone={p.confidence >= 0.8 ? 'green' : p.confidence >= 0.5 ? 'gold' : 'red'}>{Math.round(p.confidence * 100)}%</Badge></td>
                 </tr>))}</tbody></table></div>
           ) : <Notice tone="red">لم يُتعرف على أي لاعب من قائمة النادي. تأكد من وضوح الصورة وأن أسماء اللاعبين في الصورة تطابق أسماءهم أو معرفات FC في التطبيق.</Notice>}
+          {!!draft.review?.length && (
+            <Notice tone="red"><div><b>تحتاج مراجعتك قبل الاعتماد ({draft.review.length}):</b>
+              <ul className="small" style={{ margin: '6px 0 0', paddingInlineStart: 18 }}>{draft.review.map((r, i) => <li key={i}>{r}</li>)}</ul></div></Notice>
+          )}
           {draft.unavailable.length > 0 && <p className="small">⚠️ غير متاح ويحتاج إدخالاً يدوياً: {draft.unavailable.join('، ')}</p>}
           {draft.raw_text && <details><summary className="small muted" style={{ cursor: 'pointer' }}>النص المقروء من الصورة</summary>
             <pre className="small ltr" style={{ whiteSpace: 'pre-wrap', background: '#000', padding: 10, borderRadius: 10, maxHeight: 220, overflow: 'auto', textAlign: 'left' }}>{draft.raw_text}</pre></details>}
