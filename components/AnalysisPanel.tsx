@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { supabase, errMsg } from '@/lib/supabase';
 import { ENGINES, getEngine, type AnalysisDraft, type AnalysisOptions } from '@/lib/ai/engine';
 import { FIELD_LABEL, type PlayerField } from '@/lib/ai/parse';
@@ -8,6 +8,30 @@ import { GkTracker, PanelTracker, readGk, readPanel, summarizePanels, type GkRea
 import { SCORE_BOX } from '@/lib/ai/fc27score';
 import { fmtDateTime } from '@/lib/format';
 import { Badge, Button, Field, Notice, Select, useToast } from './ui';
+
+/** زر اختيار ملف يشتغل على آيفون: زر حقيقي يفتح input مخفي (بدون label داخل label) */
+function FilePick({ accept, multiple, onFiles, className, children }: { accept: string; multiple?: boolean; onFiles: (f: FileList | null) => void; className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => ref.current?.click()}>{children}</button>
+      <input ref={ref} type="file" accept={accept} multiple={multiple} tabIndex={-1} aria-hidden
+        style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none', overflow: 'hidden' }}
+        onChange={e => { onFiles(e.target.files); e.target.value = ''; }} />
+    </>
+  );
+}
+
+/** مثل Field لكن بدون <label> عشان الأزرار داخله تنضغط عادي */
+function Block({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      {children}
+      {hint && <span className="field-hint">{hint}</span>}
+    </div>
+  );
+}
 
 const DEFAULT_COLS: PlayerField[] = ['rating', 'goals', 'assists', 'shots', 'passes_completed', 'tackles_won'];
 const OPT_KEY = 'avengers.ocr.options';
@@ -201,7 +225,7 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
               <li>خذ لقطة شاشة بالجوال (آيفون: زر الجنب + رفع الصوت). خذ لقطة للاعبين ولقطة للفريق.</li>
               <li>اضغط الزر تحت واختر اللقطات، ثم اضغط <b>تحليل</b> وراجع الأرقام.</li>
             </ol>
-            <label className="btn btn-gold" style={{ cursor: 'pointer' }}>🖼️ اختيار لقطات الشاشة من الصور<input type="file" accept="image/*" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} /></label>
+            <FilePick className="btn btn-gold" accept="image/*" multiple onFiles={addFiles}>🖼️ اختيار لقطات الشاشة من الصور</FilePick>
             <span className="muted small">YouTube لا يسمح للمواقع بقراءة الفيديو مباشرة، لذلك نستخدم لقطة الشاشة.</span>
           </div>
         </Notice>
@@ -209,12 +233,12 @@ export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
 
       <div className="grid g2 stack-sm">
         <div className="stack">
-          <Field label="1) 📹 أدرج مقطع الإحصائيات من جوالك" hint="صوّر أو سجّل شاشات إحصائيات نهاية المباراة (وقّف على كل شاشة ثانيتين). الذكاء الاصطناعي يلقط الشاشات ويقرأ الأرقام بنفسه. المقطع ما يُرفع لأي مكان">
-            <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>📹 إدراج مقطع<input type="file" accept="video/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) { setVideoUrl(track(URL.createObjectURL(f))); setPendingScan(true); } e.target.value = ''; }} /></label>
-          </Field>
-          <Field label="أو لقطات شاشة (سكرين شوت) للإحصائيات" hint="من جهاز اللعب أو تطبيق الجوال (لقطة لإحصائيات اللاعبين ولقطة لإحصائيات الفريق)">
-            <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>🖼️ اختيار لقطات الشاشة<input type="file" accept="image/*" multiple hidden onChange={e => { addFiles(e.target.files); e.target.value = ''; }} /></label>
-          </Field>
+          <Block label="1) 📹 أدرج مقطع الإحصائيات من جوالك" hint="صوّر أو سجّل شاشات إحصائيات نهاية المباراة (وقّف على كل شاشة ثانيتين). الذكاء الاصطناعي يلقط الشاشات ويقرأ الأرقام بنفسه. المقطع ما يُرفع لأي مكان">
+            <FilePick className="btn btn-ghost" accept="video/*" onFiles={fs => { const f = fs?.[0]; if (f) { setVideoUrl(track(URL.createObjectURL(f))); setPendingScan(true); } }}>📹 إدراج مقطع</FilePick>
+          </Block>
+          <Block label="أو لقطات شاشة (سكرين شوت) للإحصائيات" hint="من جهاز اللعب أو تطبيق الجوال (لقطة لإحصائيات اللاعبين ولقطة لإحصائيات الفريق)">
+            <FilePick className="btn btn-ghost" accept="image/*" multiple onFiles={addFiles}>🖼️ اختيار لقطات الشاشة</FilePick>
+          </Block>
           {videoUrl && <>
             <video ref={videoRef} src={videoUrl} controls playsInline muted preload="auto" style={{ width: '100%', borderRadius: 12, background: '#000' }} />
             <div className="row gap-2 wrap">
