@@ -7,7 +7,7 @@ import { supabase, isConfigured } from '@/lib/supabase';
 import { Icon } from './icons';
 import { Logo, cx, Loading } from './ui';
 
-type NavItem = { href: string; label: string; icon: string; group: 'main' | 'club' | 'history' | 'admin'; admin?: boolean; contracts?: boolean };
+type NavItem = { href: string; label: string; icon: string; group: 'main' | 'club' | 'history' | 'admin'; admin?: boolean; contracts?: boolean; mine?: boolean };
 const NAV: NavItem[] = [
   { href: '/', label: 'الرئيسية', icon: 'home', group: 'main' },
   { href: '/matches', label: 'المباريات', icon: 'ball', group: 'main' },
@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { href: '/notifications', label: 'الأخبار والإعلانات', icon: 'bell', group: 'history' },
   { href: '/admin', label: 'لوحة الإدارة', icon: 'shield', group: 'admin', admin: true },
   { href: '/contracts', label: 'العقود والمستحقات', icon: 'file', group: 'admin', contracts: true },
+  { href: '/my-contract', label: 'عقدي', icon: 'file', group: 'main', mine: true },
 ];
 const GROUPS: [NavItem['group'], string][] = [['main', ''], ['club', 'النادي'], ['history', 'الإنجازات والأخبار'], ['admin', 'الإدارة']];
 const TABBAR = ['/', '/matches', '/standings', '/players'];
@@ -57,6 +58,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const path = norm(usePathname());
   const router = useRouter();
   const [drawer, setDrawer] = useState(false);
+  // "عقدي" يظهر فقط للاعب اللي عنده عقد
+  const [hasContract, setHasContract] = useState(false);
+  useEffect(() => {
+    if (!player?.id) { setHasContract(false); return; }
+    supabase.rpc('my_contracts').then(({ data }) => setHasContract(!!data?.length));
+  }, [player?.id]);
   const [unread, setUnread] = useState(0);
 
   const isPublic = PUBLIC.includes(path);
@@ -98,7 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (isPublic) return <>{children}</>;
   if (!session || blocked) return <Splash />;
 
-  const items = NAV.filter(n => (!n.admin || isAdmin) && (!n.contracts || canContracts) && isMember);
+  const items = NAV.filter(n => (!n.admin || isAdmin) && (!n.contracts || canContracts) && (!n.mine || hasContract) && isMember);
   const active = (h: string) => (h === '/' ? path === '/' : path.startsWith(h));
 
   return (

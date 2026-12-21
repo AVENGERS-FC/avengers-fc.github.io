@@ -72,6 +72,8 @@ reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
 insert into contracts(player_id,starts_on,ends_on,total_value) select id,'2026-12-01','2027-01-10',1000 from players where fc_id='SirMalk';
 insert into payments(contract_id,amount) select id,400 from contracts;
+-- عقد ثاني للاعب آخر: لازم ما يشوفه SirMalk
+insert into contracts(player_id,starts_on,ends_on,total_value,notes) select id,'2026-12-01','2027-03-01',5000,'ملاحظة سرية' from players where fc_id='ST9';
 \echo '--- super admin contract balance'
 select player_name,total_value,paid,remaining,days_left from v_contract_balances;
 reset role;
@@ -81,6 +83,13 @@ select pg_temp.as_user('00000000-0000-0000-0000-000000000003'); set role authent
 select 'player contracts=' || count(*) from contracts;
 select 'player balances view=' || count(*) from v_contract_balances;
 select 'player payments=' || count(*) from payments;
+-- اللاعب يشوف عقده هو فقط عبر my_contracts (بدون عقود غيره وبدون الملاحظات)
+do $$ begin
+  if (select count(*) from my_contracts()) <> 1 then raise exception 'my_contracts: expected only own contract'; end if;
+  if (select total_value from my_contracts()) <> 1000 or (select remaining from my_contracts()) <> 600 then raise exception 'my_contracts: wrong values'; end if;
+  if (select count(*) from my_payments()) <> 1 then raise exception 'my_payments: expected 1'; end if;
+end $$;
+select 'my contracts ok=' || count(*) from my_contracts();
 select 'notif not mine=' || count(*) from notifications where user_id<>auth.uid();
 select 'my notifs=' || count(*) from notifications;
 select 'audit visible=' || count(*) from audit_logs;
