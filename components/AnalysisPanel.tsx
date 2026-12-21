@@ -24,7 +24,7 @@ const brightness = (g: Uint8Array) => g.reduce((a, x) => a + x, 0) / g.length;
 const sigDiff = (a: Uint8Array, b: Uint8Array) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
 
 export function AnalysisPanel({ match, players, onApply, onApplyAndApprove }: {
-  match: any; players: any[]; onApply: (d: AnalysisDraft) => void; onApplyAndApprove?: (d: AnalysisDraft) => Promise<{ note?: string; review?: string } | void>;
+  match: any; players: any[]; onApply: (d: AnalysisDraft) => void; onApplyAndApprove?: (d: AnalysisDraft) => Promise<{ note?: string; review?: string } | undefined>;
 }) {
   const toast = useToast();
   const [settings, setSettings] = useState<any>(null);

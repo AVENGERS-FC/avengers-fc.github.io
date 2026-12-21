@@ -2,7 +2,7 @@ import type { AnalysisEngine } from '../engine';
 import { FIELD_LABEL, parsePlayerLines, parseTeamStats, suggestTop3 } from '../parse';
 import { FC27_TABLE_BOX, parseFc27Table, voteFc27, type Fc27Row } from '../fc27';
 import { mergePanel } from '../fc27merge';
-import { TABLE_ROWS, summarizeGk } from '../fc27panel';
+import { TABLE_ROWS, summarizeGk, type GkRead } from '../fc27panel';
 import { parseScoreBanner, voteScore, type ScoreRead } from '../fc27score';
 import type { AnalysisDraft } from '../engine';
 
