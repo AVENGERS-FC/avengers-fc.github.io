@@ -17,7 +17,7 @@ export default function Dashboard() {
 
   const { data, loading, error, reload } = useData(async () => {
     const sf = <T,>(qq: any) => (s !== 'all' ? qq.eq('season_id', s) : qq) as T;
-    const [done, upcoming, stats, points, ratingsRaw, notes, pending, roster] = await Promise.all([
+    const [done, upcoming, stats, points, ratingsRaw, notes, pending, roster, titles] = await Promise.all([
       q<Match[]>(sf<any>(supabase.from('matches').select('*').eq('status', 'completed').eq('is_approved', true)).order('scheduled_at', { ascending: true })),
       q<Match[]>(supabase.from('matches').select('*').in('status', ['upcoming', 'live']).order('scheduled_at').limit(4)),
       q<any[]>(sf<any>(supabase.from('v_player_season_stats').select('*'))),
@@ -26,9 +26,10 @@ export default function Dashboard() {
       q<any[]>(supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(5)),
       isAdmin ? supabase.from('membership_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').then(r => r.count || 0) : Promise.resolve(0),
       q<any[]>(supabase.from('players').select('id,name,avatar_url')),
+      supabase.from('tournaments').select('id', { count: 'exact', head: true }).eq('result', 'بطل').then(r => r.count || 0),
     ]);
     const ratings = ratingsRaw.map(r => ({ ...r, players: roster.find(p => p.id === r.player_id) }));
-    return { done, upcoming, stats: sumByPlayer(stats, ['goals', 'assists', 'passes', 'tackles', 'appearances']), points: sumByPlayer(points, ['points']), ratings, notes, pending };
+    return { done, upcoming, stats: sumByPlayer(stats, ['goals', 'assists', 'passes', 'tackles', 'appearances']), points: sumByPlayer(points, ['points']), ratings, notes, pending, titles };
   }, [s, isAdmin]);
 
   if (loading && !data) return <Loading />;
@@ -73,6 +74,7 @@ export default function Dashboard() {
           <Link href="/matches" className="btn btn-outline">استعراض المباريات</Link>
         </div>
         <div className="club-hero-meta">
+          {d.titles > 0 && <Link href="/hall-of-fame" className="trophy-count" aria-label={`${d.titles} بطولات`}><span>🏆</span><b className="num">{d.titles}</b><small>بطولات</small></Link>}
           <FormGuide results={last5.map(resultOf).reverse()} />
           <div className="club-hero-ring"><Ring value={pct(w, played)} label="نسبة الفوز" /></div>
         </div>
