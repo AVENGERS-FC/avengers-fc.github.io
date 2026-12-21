@@ -70,6 +70,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [ready, session, isPublic, blocked, router]);
 
   useEffect(() => setDrawer(false), [path]);
+  // لما القائمة مفتوحة نقفل تمرير الصفحة اللي وراها (الآيفون كان يمرر الصفحة بدل القائمة)
+  useEffect(() => {
+    if (!drawer) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [drawer]);
 
   // عدّاد الإشعارات + تحديث فوري
   useEffect(() => {
@@ -133,7 +140,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {drawer && (
         <div className="drawer-backdrop" onClick={() => setDrawer(false)}>
-          <div className="drawer" onClick={e => e.stopPropagation()}>
+          <div className="drawer" role="dialog" aria-modal aria-label="القائمة" onClick={e => e.stopPropagation()}>
+            <button type="button" className="icon-btn drawer-close" onClick={() => setDrawer(false)} aria-label="إغلاق القائمة">✕</button>
             <div className="brand"><Logo size={44} /><div><b>AVENGERS</b><small>FC 27 PRO CLUBS</small></div></div>
             <NavList items={items} active={active} />
             <Link href="/profile" className={cx('nav-link', active('/profile') && 'nav-active')}><Icon name="user" size={20} /><span>حسابي</span></Link>
