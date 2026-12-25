@@ -46,7 +46,14 @@ function MatchPage() {
     ]);
     // مباريات نفس الخصم (للذهاب والإياب)
     const vs = await q<any[]>(supabase.from('matches').select('id,opponent,scheduled_at,leg,status,our_score,their_score,qualified').ilike('opponent', match.opponent.trim()));
-    return { match, stats, ratings, points, att, players, tm, mps, vs };
+    // الحضور الفعلي لهذي المباراة + عدد غيابات كل لاعب في كل المباريات
+    const [presence, absences] = await Promise.all([
+      q<any[]>(supabase.from('match_presence').select('player_id, present').eq('match_id', id)),
+      q<any[]>(supabase.from('match_presence').select('player_id').eq('present', false)),
+    ]);
+    const absentCount: Record<string, number> = {};
+    for (const a of absences) absentCount[a.player_id] = (absentCount[a.player_id] || 0) + 1;
+    return { match, stats, ratings, points, att, players, tm, mps, vs, presence, absentCount };
   }, [id]);
 
   const rows: StatRow[] = useMemo(() => {
@@ -252,8 +259,32 @@ function MatchPage() {
         </Card>
       )}
 
-      {tab === 'attendance' && (
-        <Card title="حضور اللاعبين">
+      {tab === 'attendance' && (() => {
+        const pres = new Map<string, boolean>(data!.presence.map((x: any) => [x.player_id, x.present]));
+        const nPresent = [...pres.values()].filter(Boolean).length, nAbsent = [...pres.values()].filter(v => !v).length;
+        const mark = async (pid: string, present: boolean) => {
+          const cur = pres.get(pid);
+          await run('pr' + pid, async () => cur === present
+            ? supabase.from('match_presence').delete().eq('match_id', m.id).eq('player_id', pid)
+            : supabase.from('match_presence').upsert({ match_id: m.id, player_id: pid, present }), cur === present ? 'تم إلغاء التسجيل' : present ? 'حاضر ✅' : 'غايب ❌');
+          reload();
+        };
+        return (<>
+        <Card title="الحضور الفعلي" actions={<div className="row gap-2"><Badge tone="green">حاضر {nPresent}</Badge><Badge tone="red">غايب {nAbsent}</Badge></div>}>
+          {isAdmin ? <p className="muted small">سجّل حضور كل لاعب بعد المباراة. العداد جنب الاسم = عدد غياباته في كل المباريات. اضغط نفس الزر مرة ثانية للإلغاء.</p>
+            : <p className="muted small">تسجّله الإدارة بعد المباراة. الرقم جنب الاسم = عدد الغيابات.</p>}
+          <div className="list mt-2">{players.map((p: any) => { const st = pres.get(p.id); const ab = data!.absentCount[p.id] || 0; return (
+            <div key={p.id} className="list-item presence-row">
+              <Avatar src={p.avatar_url} name={p.name} size={30} />
+              <span className="grow">{p.name} <small className="muted">{posLabel(p.primary_position)}</small></span>
+              <Badge tone={ab ? 'red' : 'muted'}>غياب {ab}</Badge>
+              {isAdmin ? <div className="row gap-2">
+                <Button small variant={st === true ? 'gold' : 'ghost'} loading={busy === 'pr' + p.id} onClick={() => mark(p.id, true)} aria-pressed={st === true}>✅ حاضر</Button>
+                <Button small variant={st === false ? 'danger' : 'ghost'} disabled={busy === 'pr' + p.id} onClick={() => mark(p.id, false)} aria-pressed={st === false}>❌ غايب</Button>
+              </div> : st === true ? <Badge tone="green">حاضر</Badge> : st === false ? <Badge tone="red">غايب</Badge> : <span className="muted small">—</span>}
+            </div>); })}</div>
+        </Card>
+        <Card title="ردود اللاعبين قبل المباراة">
           <div className="grid g3">
             {([['confirmed', 'أكدوا الحضور', 'green'], ['maybe', 'ربما', 'gold'], ['declined', 'معتذرون', 'red']] as const).map(([k, l, t]) => {
               const list = data!.att.filter((a: any) => a.status === k);
@@ -269,7 +300,7 @@ function MatchPage() {
           <b>لم يردّوا بعد</b>
           <p className="muted small mt-2">{players.filter((p: any) => !data!.att.some((a: any) => a.player_id === p.id)).map((p: any) => p.name).join('، ') || '—'}</p>
         </Card>
-      )}
+        </>); })()}
 
       {tab === 'ai' && isAdmin && (
         <Card title="تحليل الفيديو بالذكاء الاصطناعي"><ErrorCatcher label="لوحة التحليل"><AnalysisPanel match={m} players={players} onApply={applyDraft} onApplyAndApprove={autoApprove} /></ErrorCatcher></Card>

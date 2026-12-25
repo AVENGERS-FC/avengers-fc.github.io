@@ -21,7 +21,7 @@ function PlayerPage() {
   const { busy, run } = useAction();
 
   const { data, loading, error, reload } = useData(async () => {
-    const [p, stats, ratings, tx, awards, allPts, att, lus] = await Promise.all([
+    const [p, stats, ratings, tx, awards, allPts, att, lus, pres] = await Promise.all([
       q<any>(supabase.from('players').select('*').eq('id', id).single()),
       q<any[]>(supabase.from('player_statistics').select('*, matches!inner(id,opponent,scheduled_at,our_score,their_score,is_approved)').eq('player_id', id).eq('matches.is_approved', true)),
       q<any[]>(supabase.from('player_ratings').select('*, matches!inner(id,opponent,scheduled_at,is_approved)').eq('player_id', id).eq('matches.is_approved', true)),
@@ -30,6 +30,7 @@ function PlayerPage() {
       q<any[]>(supabase.from('v_player_points').select('player_id, points')),
       q<any[]>(supabase.from('attendance').select('status, match_id, training_id').eq('player_id', id)),
       q<any[]>(supabase.from('lineups').select('match_id, slots, substitutes, matches!inner(scheduled_at)').not('match_id', 'is', null)),
+      q<any[]>(supabase.from('match_presence').select('present').eq('player_id', id)),
     ]);
     // سجل الحضور: الردود على المباريات والتدريبات + مرات الاختيار في التشكيلة بدون رد (لمباريات بدأ وقتها)
     const picked = new Set(lus.filter((l: any) => l.slots?.some((x: any) => x.player_id === id) || l.substitutes?.includes(id)).map((l: any) => l.match_id));
@@ -41,6 +42,8 @@ function PlayerPage() {
       maybe: att.filter((a: any) => a.status === 'maybe').length,
       picked: picked.size,
       noReply: new Set(pickedPast.filter((m: string) => !answered.has(m))).size,
+      wasPresent: pres.filter((x: any) => x.present).length,
+      wasAbsent: pres.filter((x: any) => !x.present).length,
     };
     stats.sort((a, b) => +new Date(a.matches.scheduled_at) - +new Date(b.matches.scheduled_at));
     ratings.sort((a, b) => +new Date(a.matches.scheduled_at) - +new Date(b.matches.scheduled_at));
@@ -107,6 +110,11 @@ function PlayerPage() {
 
       {(() => { const a = data!.attendance; const total = a.present + a.absent + a.noReply; return (
         <Card title="سجل الحضور">
+          <div className="grid g2 mb-3">
+            <Stat label="حضر فعلياً" value={a.wasPresent} tone="green" hint="حسب تسجيل الإدارة بعد المباريات" />
+            <Stat label="عدد الغيابات" value={a.wasAbsent} tone="red" hint="حسب تسجيل الإدارة بعد المباريات" />
+          </div>
+          <p className="muted small" style={{ margin: '0 0 8px' }}>ردوده على تأكيد الحضور قبل المباريات:</p>
           <div className="grid g4">
             <Stat label="حضور" value={a.present} tone="green" />
             <Stat label="غياب" value={a.absent} tone="red" />

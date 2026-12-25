@@ -184,3 +184,15 @@ do $$ begin
   if (select count(*) from players where fc_id='CM8') <> 1 then raise exception 'duplicate player on rejoin'; end if;
 end $$;
 \echo '--- kick + rejoin ok'
+
+-- ===== الحضور الفعلي: الإدارة تسجل، اللاعب يقرأ فقط =====
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002'); set role authenticated;
+insert into match_presence(match_id, player_id, present) select (select id from matches limit 1), id, fc_id <> 'ST9' from players where fc_id in ('ST9','SirMalk');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000003'); set role authenticated;
+do $$ begin if (select count(*) from match_presence where present = false) <> 1 then raise exception 'presence read'; end if; end $$;
+select pg_temp.expect_fail($$insert into match_presence(match_id, player_id, present) select (select id from matches order by scheduled_at desc limit 1), my_player_id(), true$$,'player marking own presence');
+update match_presence set present = true where present = false; -- RLS: ما يتغير شي
+do $$ begin if (select count(*) from match_presence where present = false) <> 1 then raise exception 'player changed presence'; end if; end $$;
+reset role;
+\echo '--- presence ok'
