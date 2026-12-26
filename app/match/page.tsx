@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { MATCH_STATUS, MATCH_TYPES, POINTS_KIND, posLabel } from '@/lib/constants';
 import { fmtDateTime, resultOf, youtubeId } from '@/lib/format';
-import { Avatar, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Logo, Modal, Notice, Tabs, Textarea, q, useAction, useData } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Empty, ErrorBox, Field, Loading, Logo, Modal, Notice, Stat, Tabs, Textarea, q, useAction, useData } from '@/components/ui';
 import { MatchForm } from '@/components/MatchForm';
 import { StatsEditor, bestRatingOf, emptyRow, previewPoints, saveMatchStats, type StatRow } from '@/components/StatsEditor';
 import { AnalysisPanel } from '@/components/AnalysisPanel';
@@ -26,7 +26,7 @@ function MatchPage() {
   const [editing, setEditing] = useState(false);
   const [reopen, setReopen] = useState(false);
   const [reason, setReason] = useState('');
-  const [tab, setTab] = useState<'stats' | 'points' | 'attendance' | 'ai'>('stats');
+  const [tab, setTab] = useState<'stats' | 'tie' | 'points' | 'attendance' | 'ai'>('stats');
   const [draftKey, setDraftKey] = useState(0);
   const [aiRows, setAiRows] = useState<StatRow[] | null>(null);
   const [aiTeam, setAiTeam] = useState<TeamStatsRow | null>(null);
@@ -53,7 +53,15 @@ function MatchPage() {
     ]);
     const absentCount: Record<string, number> = {};
     for (const a of absences) absentCount[a.player_id] = (absentCount[a.player_id] || 0) + 1;
-    return { match, stats, ratings, points, att, players, tm, mps, vs, presence, absentCount };
+    // الذهاب والإياب: المباراة الثانية من نفس المواجهة (نفس الخصم)
+    const others = vs.filter((x: any) => x.id !== match.id);
+    const otherLeg = match.leg === 'first'
+      ? others.filter((x: any) => x.leg === 'second' && x.scheduled_at >= match.scheduled_at).sort((a: any, b: any) => a.scheduled_at.localeCompare(b.scheduled_at))[0] || null
+      : match.leg === 'second'
+        ? others.filter((x: any) => x.leg === 'first' && x.scheduled_at <= match.scheduled_at).sort((a: any, b: any) => b.scheduled_at.localeCompare(a.scheduled_at))[0] || null
+        : null;
+    const otherStats = otherLeg ? await q<any[]>(supabase.from('player_statistics').select('*').eq('match_id', otherLeg.id)) : [];
+    return { match, stats, ratings, points, att, players, tm, mps, vs, presence, absentCount, otherLeg, otherStats };
   }, [id]);
 
   const rows: StatRow[] = useMemo(() => {
@@ -154,6 +162,9 @@ function MatchPage() {
           const o = m.our_score + f.our_score!, t = m.their_score + f.their_score!;
           return <p className="center mt-2"><b>مجموع الذهاب والإياب: AVENGERS {o} - {t} {m.opponent}</b> {o > t ? '✅ تأهلنا' : o < t ? '— خرجنا' : '— تعادل، فيه فاصلة'}</p>;
         })()}
+        {data!.otherLeg && (
+          <p className="center mt-2"><Link className="gold" href={`/match?id=${data!.otherLeg.id}`}>↔ مباراة {m.leg === 'first' ? 'الإياب' : 'الذهاب'} ضد {m.opponent}{data!.otherLeg.our_score != null ? ` (${data!.otherLeg.our_score}-${data!.otherLeg.their_score})` : ''}</Link></p>
+        )}
         {isAdmin && (
           <div className="row gap-2 wrap mt-4">
             <Button small variant="ghost" onClick={() => setEditing(true)}>تعديل المباراة</Button>
@@ -164,6 +175,20 @@ function MatchPage() {
               </select>
             )}
             {!m.is_approved && <Button small variant="outline" onClick={() => setTab('ai')}>📹 إدراج مقطع الإحصائيات</Button>}
+            {!m.is_approved && <Button small variant="outline" onClick={() => { setTab('stats'); setTimeout(() => document.querySelector('.stats-card')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>✍️ إدخال الإحصائيات يدوياً</Button>}
+            {m.leg === 'first' && !data!.otherLeg && (
+              <Button small variant="outline" loading={busy === 'leg2'} onClick={async () => {
+                let newId = '';
+                if (await run('leg2', async () => {
+                  const when = new Date(new Date(m.scheduled_at).getTime() + 7 * 864e5).toISOString();
+                  const r = await supabase.from('matches').insert({ opponent: m.opponent, match_type: m.match_type, season_id: m.season_id, leg: 'second', scheduled_at: when, status: 'upcoming' }).select('id').single();
+                  if (r.error) return r;
+                  newId = r.data.id;
+                  if (data!.tm?.tournaments?.id) return supabase.from('tournament_matches').insert({ tournament_id: data!.tm.tournaments.id, match_id: newId, stage: data!.tm.stage });
+                  return r;
+                }, 'تم إنشاء مباراة الإياب — عدّل موعدها لو لزم') && newId) router.push(`/match?id=${newId}`);
+              }}>➕ إنشاء مباراة الإياب</Button>
+            )}
             {!m.is_approved && (
               <label className="check small" style={{ alignSelf: 'center' }}>
                 <input type="checkbox" checked={!!m.qualified} disabled={busy === 'q'} onChange={async e => {
@@ -206,10 +231,44 @@ function MatchPage() {
       {yt && <div className="yt"><iframe src={`https://www.youtube-nocookie.com/embed/${yt}`} title="بث المباراة" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen /></div>}
       {m.youtube_url && !yt && <a href={m.youtube_url} target="_blank" rel="noreferrer" className="alert alert-blue">▶ مشاهدة البث على YouTube</a>}
 
-      <Tabs tabs={[['stats', 'الإحصائيات'], ['points', 'النقاط'], ['attendance', 'الحضور'], ...(isAdmin ? [['ai', 'التحليل الآلي'] as ['ai', string]] : [])]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['stats', 'الإحصائيات'], ...(data!.otherLeg ? [['tie', 'المواجهة (ذهاب + إياب)'] as ['tie', string]] : []), ['points', 'النقاط'], ['attendance', 'الحضور'], ...(isAdmin ? [['ai', 'التحليل الآلي'] as ['ai', string]] : [])]} value={tab} onChange={setTab} />
+
+      {tab === 'tie' && data!.otherLeg && (() => {
+        const first = m.leg === 'first' ? { m, stats: data!.stats } : { m: data!.otherLeg, stats: data!.otherStats };
+        const second = m.leg === 'first' ? { m: data!.otherLeg, stats: data!.otherStats } : { m, stats: data!.stats };
+        const ids = [...new Set([...first.stats, ...second.stats].map((x: any) => x.player_id))];
+        const K = [['goals', 'أهداف'], ['assists', 'صناعة'], ['shots', 'تسديدات'], ['passes_completed', 'تمريرات'], ['tackles_won', 'تدخلات'], ['saves', 'تصديات']] as const;
+        const val = (list: any[], pid: string, k: string) => Number(list.find((x: any) => x.player_id === pid)?.[k] || 0);
+        const sc = (x: any) => (x.our_score != null ? <span dir="ltr">{x.our_score} - {x.their_score}</span> : 'لم تُلعب');
+        const agg = first.m.our_score != null && second.m.our_score != null ? [first.m.our_score + second.m.our_score, first.m.their_score + second.m.their_score] : null;
+        const rowsT = ids.map(pid => ({ pid, p: players.find((x: any) => x.id === pid) || first.stats.concat(second.stats).find((x: any) => x.player_id === pid)?.players }))
+          .sort((a, b) => (val(first.stats, b.pid, 'goals') + val(second.stats, b.pid, 'goals')) - (val(first.stats, a.pid, 'goals') + val(second.stats, a.pid, 'goals')));
+        return (
+          <Card title={`المواجهة ضد ${m.opponent}`}>
+            <div className="grid g3">
+              <Stat label="الذهاب (نحن - هم)" value={sc(first.m)} />
+              <Stat label="الإياب (نحن - هم)" value={sc(second.m)} />
+              <Stat label="المجموع (نحن - هم)" value={agg ? <span dir="ltr">{agg[0]} - {agg[1]}</span> : '—'} tone={agg ? (agg[0] > agg[1] ? 'green' : agg[0] < agg[1] ? 'red' : 'gold') : undefined}
+                hint={agg ? (agg[0] > agg[1] ? 'تأهلنا ✅' : agg[0] < agg[1] ? 'خرجنا' : 'تعادل — فيه فاصلة') : undefined} />
+            </div>
+            {rowsT.length ? (
+              <div className="table-wrap mt-3"><table className="table">
+                <thead><tr><th>اللاعب</th>{K.map(([, l]) => <th key={l} className="num">{l}</th>)}</tr></thead>
+                <tbody>{rowsT.map(({ pid, p }) => (
+                  <tr key={pid}>
+                    <td><Link href={`/player?id=${pid}`}>{p?.name || '—'}</Link></td>
+                    {K.map(([k]) => { const a = val(first.stats, pid, k), b = val(second.stats, pid, k); return (
+                      <td key={k} className="num"><b>{a + b}</b><div className="muted small">{a} + {b}</div></td>); })}
+                  </tr>))}</tbody>
+              </table></div>
+            ) : <Empty title="ما فيه إحصائيات مسجلة للمباراتين بعد" />}
+            <p className="muted small mt-2">الرقم الكبير = المجموع، وتحته: الذهاب + الإياب. كل جولة نقاطها تنحسب لما تنعتمد.</p>
+          </Card>
+        );
+      })()}
 
       {tab === 'stats' && (
-        <Card title="إحصائيات اللاعبين">
+        <Card title={`إحصائيات اللاعبين${m.leg ? ` — ${LEG_LABEL[m.leg as Leg]}` : ''}`} className="stats-card">
           {isAdmin && !m.is_approved ? (
             <StatsEditor key={draftKey} matchId={m.id} players={players} initial={aiRows || rows} theirScore={m.their_score} qualified={!!m.qualified}
               onSaved={() => { setAiRows(null); reload(); }} />

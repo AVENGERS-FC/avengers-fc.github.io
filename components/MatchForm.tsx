@@ -12,7 +12,7 @@ export function MatchForm({ match, onSaved }: { match?: Match | null; onSaved: (
     opponent: match?.opponent || '', scheduled_at: toLocalInput(match?.scheduled_at) || '', match_type: match?.match_type || 'cup',
     status: match?.status || 'upcoming', our_score: match?.our_score ?? '', their_score: match?.their_score ?? '',
     youtube_url: match?.youtube_url || '', report: match?.report || '', season_id: match?.season_id || '',
-    tournament_id: '', stage: '',
+    tournament_id: '', stage: '', leg: (match as any)?.leg ?? (match ? '' : 'first'),
   } as any);
   const [seasons, setSeasons] = useState<any[]>([]);
   const [tournaments, setTournaments] = useState<any[]>([]);
@@ -40,7 +40,7 @@ export function MatchForm({ match, onSaved }: { match?: Match | null; onSaved: (
         opponent: f.opponent.trim(), scheduled_at: fromLocalInput(f.scheduled_at), match_type: f.match_type,
         youtube_url: f.youtube_url.trim() || null, report: f.report.trim() || null,
       };
-      if (!locked) Object.assign(row, { status: f.status, our_score: toNum(f.our_score), their_score: toNum(f.their_score), season_id: f.season_id || null });
+      if (!locked) Object.assign(row, { status: f.status, our_score: toNum(f.our_score), their_score: toNum(f.their_score), season_id: f.season_id || null, leg: f.leg || null });
       if (row.status === 'completed' && (row.our_score == null || row.their_score == null)) throw new Error('أدخل النتيجة للمباراة المكتملة');
       const res = match
         ? await supabase.from('matches').update(row).eq('id', match.id).select('id').single()
@@ -75,6 +75,9 @@ export function MatchForm({ match, onSaved }: { match?: Match | null; onSaved: (
             <Field label="أهداف AVENGERS"><Input type="number" min={0} inputMode="numeric" value={f.our_score} onChange={set('our_score')} /></Field>
             <Field label="أهداف الخصم"><Input type="number" min={0} inputMode="numeric" value={f.their_score} onChange={set('their_score')} /></Field>
           </div>
+          <Field label="الجولة" hint="الكأس ذهاب وإياب: كل جولة مباراة لحالها بإحصائياتها، والمجموع يحسب التأهل">
+            <Select value={f.leg} onChange={set('leg')}><option value="">—</option><option value="first">ذهاب</option><option value="second">إياب</option><option value="decider">فاصلة</option></Select>
+          </Field>
           <Field label="الموسم">
             <Select value={f.season_id} onChange={set('season_id')}><option value="">—</option>{seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
           </Field>
